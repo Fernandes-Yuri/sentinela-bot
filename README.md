@@ -33,9 +33,14 @@ docs/
 
 Toda mudança chega à EC2 pelo pipeline: `git push origin master` dispara
 `.github/workflows/deploy.yml` → SSM Run Command → `deploy.sh`
-(sincroniza, instala, reinicia `braga-sentinel.service`, valida saúde).
+(venv, pip, **verifica tabelas** + DML com rollback, instala a unit do repo,
+restart, `is-active`).
 **Nunca** subir código por SSM/SSH manual. SSM só para inspeção
 (`systemctl is-active`, logs, saúde).
+
+> Convenção de DDL: as tabelas `sentinel_*` são criadas pela migration **039
+> do gateway-api** (pipeline privilegiado). Este deploy só verifica + faz DML
+> com a role limitada. Ver `Contexto/braga-sentinel/03_OPERACAO_E_RUNBOOKS.md`.
 
 Segredos (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DATABASE_URL`) vivem
 só no `.env` do servidor (modo 600). Nunca em código, commit, log ou doc.
