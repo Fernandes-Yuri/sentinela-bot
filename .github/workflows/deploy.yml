@@ -1,0 +1,20 @@
+name: Deploy Sentinela to EC2
+on:
+  push:
+    branches: [master]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy via SSM
+        run: |
+          aws ssm send-command \
+            --region us-east-2 \
+            --instance-ids i-04728dd8094ed0e78 \
+            --document-name AWS-RunShellScript \
+            --parameters '{"commands":["cd /home/ec2-user/braga-sentinel && git pull --ff-only origin master && bash deploy.sh"]}' \
+            --comment "deploy braga-sentinel ${{ github.sha }}"
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}

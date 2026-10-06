@@ -1,0 +1,4 @@
+# Sentinela roda na EC2 ao lado do gateway: só o essencial, tudo fixado.
+httpx==0.28.1
+APScheduler>=3.10
+asyncpg>=0.29
