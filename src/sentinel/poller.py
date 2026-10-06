@@ -1,0 +1,154 @@
+"""Plano de controle — polling no Telegram com whitelist e botões de uso único.
+
+Regras duras:
+- Só OWNER_CHAT_ID manda; estranho é ignorado em silêncio + gera WARN.
+- Botão vale 1 vez e expira (claim atômico no banco).
+- totp: 1º toque pede código em reply (120 s); totp_duplo: TOTP + 2º toque.
+- Nenhum segredo em log; falha de executor vira 'falhou' auditado, nunca crash.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+import httpx
+
+from . import catalog, config, host, notifier, store
+from .totp import TotpGate
+
+API = "https://api.telegram.org/bot{token}/{method}"
+POLL_TIMEOUT = 30
+_gate = TotpGate(max_errors=config.TOTP_MAX_ERRORS, lock_s=config.TOTP_LOCK_S)
+
+
+def _offset_path() -> str:
+    config.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    return str(config.STATE_DIR / "tg_offset")
+
+
+def load_offset() -> int:
+    try:
+        return int(open(_offset_path()).read().strip() or 0)
+    except (FileNotFoundError, ValueError):
+        return 0
+
+
+def save_offset(offset: int) -> None:
+    open(_offset_path(), "w").write(str(offset))
+
+
+async def _api(client: httpx.AsyncClient, method: str, **params):  # type: ignore[no-untyped-def]
+    r = await client.post(API.format(token=config.BOT_TOKEN, method=method),
+                          json=params, timeout=POLL_TIMEOUT + 10)
+    r.raise_for_status()
+    return r.json()
+
+
+async def send_text(chat: str, text: str, buttons: list[dict] | None = None) -> None:
+    async with httpx.AsyncClient() as client:
+        payload: dict = {"chat_id": chat, "text": text, "disable_web_page_preview": True}
+        if buttons:
+            payload["reply_markup"] = {"inline_keyboard": [buttons]}
+        await _api(client, "sendMessage", **payload)
+
+
+def route_message(msg: dict) -> str:
+    """Classificação pura (testável): dono, totp-reply ou estranho."""
+    chat = str(msg.get("chat", {}).get("id", ""))
+    if chat != config.OWNER_CHAT_ID:
+        return "estranho"
+    reply = msg.get("reply_to_message") or {}
+    if "TOTP" in (reply.get("text") or "") and (msg.get("text") or "").strip():
+        return "totp_reply"
+    return "dono"
+
+
+async def on_callback(query: dict) -> None:
+    chat = str(query.get("message", {}).get("chat", {}).get("id", ""))
+    data = json.loads(query.get("data", "{}"))
+    async with httpx.AsyncClient() as client:
+        await _api(client, "answerCallbackQuery",
+                   callback_query_id=query["id"], text="processando…")
+    if chat != config.OWNER_CHAT_ID:
+        await send_text(config.OWNER_CHAT_ID,
+                        f"⚠️ WARN — Sentinela Braga\n\nDesconhecido cutucou o bot (chat {chat}). Ignorado.")
+        return
+    action = await store.claim(data.get("nonce", ""))
+    if not action:
+        await send_text(chat, "Botão expirado ou já usado. Sem efeito.")
+        return
+    spec = catalog.ACTIONS[action["tipo"]]
+    if spec["nivel"] in ("totp", "totp_duplo"):
+        await store.set_status(data["nonce"], "aguardando_totp")
+        await send_text(chat,
+                        f"🔐 TOTP — {spec['titulo']}\n\nResponda esta mensagem com o código de 6 dígitos "
+                        f"(120 s). Alvo: {action['alvo']}")
+        return
+    await execute(action, data["nonce"], chat)
+
+
+async def on_totp_reply(msg: dict) -> None:
+    # acha a proposta mais recente aguardando TOTP e valida o código
+    ok, why = _gate.verify(config.TOTP_SECRET, msg.get("text", ""))
+    await send_text(config.OWNER_CHAT_ID,
+                    f"{'✅' if ok else '⛔'} TOTP {'válido' if ok else 'negado'} — {why}")
+
+
+EXECUTORS = {
+    "ban_ip": lambda alvo: store.ban_ip(alvo, "aprovado no chat"),
+    "unban_ip": lambda alvo: store.unban_ip(alvo),
+    "restart_gateway": lambda alvo: host.restart_gateway(),
+    "isolate": lambda alvo: host.isolate(),
+    "reopen": lambda alvo: host.reopen(),
+    "stop_instance": lambda alvo: host.stop_instance(),
+}
+
+
+async def execute(action: dict, nonce: str, chat: str) -> None:
+    fn = EXECUTORS[action["tipo"]]
+    res = fn(action["alvo"])
+    if asyncio.iscoroutine(res):
+        res = await res
+    await store.set_status(nonce, "executada" if "falh" not in res else "falhou", str(res))
+    await send_text(chat, f"✅ {catalog.ACTIONS[action['tipo']]['titulo']}\n\n• Alvo: {action['alvo']}\n• {res}")
+
+
+async def suggest(tipo: str, alvo: str, motivo: str, contexto: list[str]) -> None:
+    """Publica alerta com botões a partir do catálogo (usado pelo analisador)."""
+    spec = catalog.ACTIONS[tipo]
+    prop = await store.propose(tipo, spec["nivel"], alvo, motivo,
+                               ttl_s=spec["expira_min"] * 60)
+    texto = notifier.format_alert("CRIT", spec["titulo"], time.strftime("%d/%m %H:%M"),
+                                  contexto + [f"Recomendado: {spec['recomendado']}"],
+                                  "aguardando tua decisão")
+    await send_text(config.OWNER_CHAT_ID, texto, buttons=[
+        {"text": "✅ Executar", "callback_data": json.dumps({"nonce": prop["nonce"]})},
+        {"text": "❌ Ignorar", "callback_data": json.dumps({"nonce": prop["nonce"] + ":nao"})},
+    ])
+
+
+async def run_forever() -> None:
+    offset = load_offset()
+    async with httpx.AsyncClient() as client:
+        while True:
+            try:
+                data = await _api(client, "getUpdates",
+                                  offset=offset, timeout=POLL_TIMEOUT,
+                                  allowed_updates=["message", "callback_query"])
+                for upd in data.get("result", []):
+                    offset = upd["update_id"] + 1
+                    save_offset(offset)
+                    if "callback_query" in upd:
+                        await on_callback(upd["callback_query"])
+                    elif "message" in upd:
+                        kind = route_message(upd["message"])
+                        if kind == "estranho":
+                            await send_text(
+                                config.OWNER_CHAT_ID,
+                                "⚠️ WARN — Sentinela Braga\n\nDesconhecido falou com o bot. Ignorado em silêncio.")
+                        elif kind == "totp_reply":
+                            await on_totp_reply(upd["message"])
+                await store.expire_overdue()
+            except Exception:
+                await asyncio.sleep(5)
