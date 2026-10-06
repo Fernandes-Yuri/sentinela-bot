@@ -1,0 +1,15 @@
+[Unit]
+Description=Braga Sentinela — controle aprovado via Telegram
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/home/ec2-user/braga-sentinel
+ExecStart=/home/ec2-user/braga-sentinel/venv/bin/python -m sentinel.service
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
