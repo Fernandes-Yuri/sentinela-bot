@@ -39,8 +39,10 @@ asyncio.run(main())
 PYEOF
 
 echo "[3/4] reiniciando braga-sentinel"
+sudo cp braga-sentinel.service /etc/systemd/system/braga-sentinel.service
+sudo systemctl daemon-reload
 sudo systemctl restart braga-sentinel.service
-sleep 3
+sleep 5
 systemctl is-active braga-sentinel.service
 
 echo "DEPLOY SENTINELA CONCLUIDO"
