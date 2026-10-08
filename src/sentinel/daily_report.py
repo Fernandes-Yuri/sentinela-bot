@@ -4,7 +4,7 @@ Métricas coletadas:
 - Saúde do Gateway Local (127.0.0.1:8080/health) com latência
 - Saúde do Banco de Dados RDS (PostgreSQL) e contagem de IPs bloqueados
 - Recursos do sistema (Uso de disco, memória livre e uptime)
-- Resumo de requisições e eventos do sentinela
+- Agregação de tráfego das últimas 24h a partir de security_request_events
 """
 from __future__ import annotations
 
@@ -135,6 +135,98 @@ async def check_database_status() -> dict:
         }
 
 
+async def collect_traffic_metrics(hours: int = 24) -> dict:
+    """Coleta métricas agregadas de tráfego das últimas N horas em security_request_events."""
+    url = config.database_url()
+    if not url:
+        return {"has_data": False, "error": "sem_db"}
+
+    try:
+        conn = await asyncpg.connect(url, timeout=4.0)
+        try:
+            stats_row = await conn.fetchrow(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE status >= 200 AND status < 300) AS n_2xx,
+                    COUNT(*) FILTER (WHERE status >= 400 AND status < 500) AS n_4xx,
+                    COUNT(*) FILTER (WHERE status >= 500) AS n_5xx,
+                    COALESCE(ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms))::int, 0) AS p95_ms
+                FROM security_request_events
+                WHERE occurred_at >= NOW() - ($1 || ' hours')::interval
+                """,
+                str(hours),
+            )
+
+            total = stats_row["total"] if stats_row else 0
+            if total == 0:
+                return {
+                    "has_data": False,
+                    "total": 0,
+                    "n_2xx": 0,
+                    "n_4xx": 0,
+                    "n_5xx": 0,
+                    "p95_ms": 0,
+                    "sources": {},
+                    "top_routes": [],
+                    "anomalies": [],
+                }
+
+            source_rows = await conn.fetch(
+                """
+                SELECT COALESCE(source, 'desconhecido') AS source, COUNT(*) AS count
+                FROM security_request_events
+                WHERE occurred_at >= NOW() - ($1 || ' hours')::interval
+                GROUP BY source
+                ORDER BY count DESC
+                """,
+                str(hours),
+            )
+            sources = {r["source"]: r["count"] for r in source_rows}
+
+            route_rows = await conn.fetch(
+                """
+                SELECT route, COUNT(*) AS count
+                FROM security_request_events
+                WHERE occurred_at >= NOW() - ($1 || ' hours')::interval
+                GROUP BY route
+                ORDER BY count DESC
+                LIMIT 3
+                """,
+                str(hours),
+            )
+            top_routes = [f"{r['route']} ({r['count']})" for r in route_rows]
+
+            signal_rows = await conn.fetch(
+                """
+                SELECT signal, COUNT(*) AS count
+                FROM security_request_events
+                WHERE occurred_at >= NOW() - ($1 || ' hours')::interval AND signal != 'normal'
+                GROUP BY signal
+                ORDER BY count DESC
+                LIMIT 3
+                """,
+                str(hours),
+            )
+            anomalies = [f"{r['signal']}: {r['count']}" for r in signal_rows]
+
+            return {
+                "has_data": True,
+                "total": total,
+                "n_2xx": stats_row["n_2xx"],
+                "n_4xx": stats_row["n_4xx"],
+                "n_5xx": stats_row["n_5xx"],
+                "p95_ms": stats_row["p95_ms"],
+                "sources": sources,
+                "top_routes": top_routes,
+                "anomalies": anomalies,
+            }
+        finally:
+            await conn.close()
+    except Exception as e:
+        return {"has_data": False, "error": type(e).__name__}
+
+
 async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sentinela Braga") -> str:
     """Gera o relatório completo consolidando saúde, sistema e tráfego."""
     tz_brt = timezone(timedelta(hours=-3))
@@ -145,6 +237,7 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
     disk = get_disk_usage()
     mem = get_mem_usage()
     uptime = get_uptime_text()
+    traffic = await collect_traffic_metrics(hours=24)
 
     linhas = [
         title,
@@ -159,10 +252,30 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
         f"• Memória: {mem['text']}",
         f"• Uptime: {uptime}",
         "",
-        "🔒 Segurança e Tráfego:",
-        f"• Bloqueios em vigor: {db.get('blocked', 0)} IP(s)",
-        "• Eventos F2: Middleware do gateway em implantação",
+        "📈 Tráfego (últimas 24h):",
     ]
+
+    if traffic.get("has_data"):
+        linhas.append(f"• Total: {traffic['total']} req | p95: {traffic['p95_ms']} ms")
+        linhas.append(f"• Status: 2xx: {traffic['n_2xx']} | 4xx: {traffic['n_4xx']} | 5xx: {traffic['n_5xx']}")
+        src_parts = [f"{k}: {v}" for k, v in traffic.get("sources", {}).items()]
+        if src_parts:
+            linhas.append(f"• Origens: {' | '.join(src_parts)}")
+        if traffic.get("top_routes"):
+            linhas.append(f"• Top rotas: {', '.join(traffic['top_routes'])}")
+        if traffic.get("anomalies"):
+            linhas.append(f"• Sinais fora do padrão: {', '.join(traffic['anomalies'])}")
+    else:
+        err = traffic.get("error")
+        if err:
+            linhas.append(f"• Sem métricas ({err})")
+        else:
+            linhas.append("• 0 requisições registradas na janela")
+
+    linhas.append("")
+    linhas.append("🔒 Segurança:")
+    linhas.append(f"• Bloqueios em vigor: {db.get('blocked', 0)} IP(s)")
+
     return "\n".join(linhas)
 
 
