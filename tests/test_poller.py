@@ -18,12 +18,24 @@ class TestRoteamento(unittest.TestCase):
         self.assertEqual(poller.route_message(_msg("999")), "estranho")
 
     def test_dono_comum_e_dono(self):
-        self.assertEqual(poller.route_message(_msg("123")), "dono")
+        self.assertEqual(poller.route_message(_msg("123", text="olá bot")), "dono")
 
     def test_resposta_a_pedido_totp_e_totp_reply(self):
         self.assertEqual(
             poller.route_message(_msg("123", "482913", reply_text="🔐 TOTP — execute")),
-            "totp_reply")
+            "totp_reply",
+        )
+
+    def test_comandos_de_status_e_resumo(self):
+        self.assertEqual(poller.route_message(_msg("123", text="/status")), "status_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="status")), "status_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="/resumo")), "status_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="resumo")), "status_cmd")
+
+    def test_comandos_de_ajuda(self):
+        self.assertEqual(poller.route_message(_msg("123", text="/help")), "help_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="/ajuda")), "help_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="/start")), "help_cmd")
 
 
 if __name__ == "__main__":

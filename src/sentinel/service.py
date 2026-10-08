@@ -1,8 +1,4 @@
-"""Ponto de entrada do serviço braga-sentinel: plano de controle via Telegram.
-
-F1 = controle aprovado (polling + ações). O analisador (carimbo de requests
-e relatório diário) acopla aqui na sequência, chamando poller.suggest().
-"""
+"""Ponto de entrada do serviço braga-sentinel: plano de controle via Telegram."""
 from __future__ import annotations
 
 import asyncio
@@ -10,12 +6,21 @@ import asyncio
 from . import config, poller
 
 
+async def run_all() -> None:
+    # Inicia a rotina de envio diário às 07:00 BRT em background
+    scheduler_task = asyncio.create_task(poller.daily_report_loop())
+    try:
+        await poller.run_forever()
+    finally:
+        scheduler_task.cancel()
+
+
 def main() -> None:
     missing = [n for n, v in (("TELEGRAM_BOT_TOKEN", config.BOT_TOKEN),
                               ("TELEGRAM_CHAT_ID", config.OWNER_CHAT_ID)) if not v]
     if missing:
         raise SystemExit(f"faltando no .env: {', '.join(missing)}")
-    asyncio.run(poller.run_forever())
+    asyncio.run(run_all())
 
 
 if __name__ == "__main__":
