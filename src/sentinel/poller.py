@@ -4,6 +4,7 @@ Regras duras:
 - Só OWNER_CHAT_ID manda; estranho é ignorado em silêncio + gera WARN.
 - Botão vale 1 vez e expira (claim atômico no banco).
 - totp: 1º toque pede código em reply (120 s); totp_duplo: TOTP + 2º toque.
+- Comandos /status e /resumo geram relatório consolidado instantaneamente.
 - Nenhum segredo em log; falha de executor vira 'falhou' auditado, nunca crash.
 """
 from __future__ import annotations
@@ -11,10 +12,11 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from . import catalog, config, host, notifier, store
+from . import catalog, config, daily_report, host, notifier, store
 from .totp import TotpGate
 
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -54,13 +56,20 @@ async def send_text(chat: str, text: str, buttons: list[dict] | None = None) -> 
 
 
 def route_message(msg: dict) -> str:
-    """Classificação pura (testável): dono, totp-reply ou estranho."""
+    """Classificação pura (testável): dono, totp-reply, status_cmd, help_cmd ou estranho."""
     chat = str(msg.get("chat", {}).get("id", ""))
     if chat != config.OWNER_CHAT_ID:
         return "estranho"
     reply = msg.get("reply_to_message") or {}
     if "TOTP" in (reply.get("text") or "") and (msg.get("text") or "").strip():
         return "totp_reply"
+
+    text = (msg.get("text") or "").strip().lower()
+    if text in ("/status", "status", "/resumo", "resumo"):
+        return "status_cmd"
+    if text in ("/help", "help", "/ajuda", "ajuda", "/start", "start"):
+        return "help_cmd"
+
     return "dono"
 
 
@@ -128,6 +137,31 @@ async def suggest(tipo: str, alvo: str, motivo: str, contexto: list[str]) -> Non
     ])
 
 
+async def daily_report_loop(target_hour: int = 7, target_minute: int = 0) -> None:
+    """Dispara o relatório diário todos os dias às 07:00 BRT (UTC-3)."""
+    tz_brt = timezone(timedelta(hours=-3))
+    while True:
+        try:
+            now_brt = datetime.now(timezone.utc).astimezone(tz_brt)
+            target_brt = now_brt.replace(hour=target_hour, minute=target_minute, second=0, microsecond=0)
+            if now_brt >= target_brt:
+                target_brt += timedelta(days=1)
+
+            wait_s = (target_brt - now_brt).total_seconds()
+            await asyncio.sleep(wait_s)
+
+            if config.OWNER_CHAT_ID:
+                relatorio = await daily_report.generate_daily_report(title="📊 Relatório Diário — 07h BRT")
+                await send_text(config.OWNER_CHAT_ID, relatorio)
+
+            # Evita re-disparo no mesmo minuto
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(60)
+
+
 async def run_forever() -> None:
     offset = load_offset()
     async with httpx.AsyncClient() as client:
@@ -149,6 +183,19 @@ async def run_forever() -> None:
                                 "⚠️ WARN — Sentinela Braga\n\nDesconhecido falou com o bot. Ignorado em silêncio.")
                         elif kind == "totp_reply":
                             await on_totp_reply(upd["message"])
+                        elif kind == "status_cmd":
+                            relatorio = await daily_report.generate_daily_report(
+                                title="📊 Relatório sob Demanda — Sentinela Braga"
+                            )
+                            await send_text(config.OWNER_CHAT_ID, relatorio)
+                        elif kind == "help_cmd":
+                            ajuda = (
+                                "🛡️ Sentinela Braga — Comandos disponíveis:\n\n"
+                                "• /status ou /resumo : Gera o relatório de saúde do sistema agora\n"
+                                "• /help ou /ajuda : Mostra os comandos disponíveis\n\n"
+                                "O relatório diário também é enviado automaticamente todos os dias às 07:00 BRT."
+                            )
+                            await send_text(config.OWNER_CHAT_ID, ajuda)
                 await store.expire_overdue()
             except Exception:
                 await asyncio.sleep(5)
