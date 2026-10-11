@@ -293,7 +293,7 @@ def build_summary(day_stats: dict, prev_stats: dict | None = None) -> str:
         "📊 Relatório diário — 07h",
         "",
         f"• Android: {vol('android')}",
-        f"• PWA: {vol('pwa')}",
+        f"• Site: {vol('site')}",
         f"• Portal: {vol('portal')} | Meta: {vol('meta')} | Scan bloqueado: {day_stats.get('scan_blocked', 0)}",
         "",
         f"• p95 global: {day_stats.get('p95_ms', 0)} ms | 5xx: {day_stats.get('n_5xx', 0)} | 4xx: {day_stats.get('n_4xx', 0)}",

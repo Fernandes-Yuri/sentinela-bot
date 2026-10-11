@@ -10,7 +10,7 @@ class TestDailyReport(unittest.TestCase):
     def test_legacy_build_summary(self):
         day_stats = {
             "vol_android": 10,
-            "vol_pwa": 5,
+            "vol_site": 5,
             "vol_portal": 2,
             "vol_meta": 1,
             "scan_blocked": 0,
@@ -22,7 +22,7 @@ class TestDailyReport(unittest.TestCase):
         }
         res = daily_report.build_summary(day_stats)
         self.assertIn("Android: 10 req", res)
-        self.assertIn("PWA: 5 req", res)
+        self.assertIn("Site: 5 req", res)
         self.assertIn("p95 global: 12 ms", res)
 
     def test_get_disk_usage(self):

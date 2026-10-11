@@ -1,7 +1,7 @@
 # Braga Sentinela — bot de monitoramento da gateway
 
 > Vigia da `gateway-api` morando na mesma EC2 (`i-04728dd8094ed0e78`, `us-east-2`).
-> Analisa requisições (Android, PWA, site, portal, webhook Meta), detecta risco
+> Analisa requisições (Android, site, portal, webhook Meta), detecta risco
 > de ataque e comportamento fora do padrão, alerta via Telegram e publica o
 > relatório diário de saúde dos endpoints.
 
