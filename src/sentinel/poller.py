@@ -123,18 +123,67 @@ async def execute(action: dict, nonce: str, chat: str) -> None:
     await send_text(chat, f"✅ {catalog.ACTIONS[action['tipo']]['titulo']}\n\n• Alvo: {action['alvo']}\n• {res}")
 
 
-async def suggest(tipo: str, alvo: str, motivo: str, contexto: list[str]) -> None:
-    """Publica alerta com botões a partir do catálogo (usado pelo analisador)."""
-    spec = catalog.ACTIONS[tipo]
-    prop = await store.propose(tipo, spec["nivel"], alvo, motivo,
-                               ttl_s=spec["expira_min"] * 60)
-    texto = notifier.format_alert("CRIT", spec["titulo"], time.strftime("%d/%m %H:%M"),
-                                  contexto + [f"Recomendado: {spec['recomendado']}"],
-                                  "aguardando tua decisão")
+async def _entrega(nonce: str, payload: dict) -> None:
+    """Manda o alerta no Telegram e confirma a entrega no registro.
+
+    Só depois do envio funcionar é que marcar_entregue roda — se o envio
+    falhar, a proposta continua 'pendente' e o outbox tenta de novo.
+    """
+    spec = catalog.ACTIONS[payload["tipo"]]
+    texto = notifier.format_alert(
+        "CRIT", spec["titulo"], time.strftime("%d/%m %H:%M"),
+        payload["contexto"] + [f"Recomendado: {spec['recomendado']}"],
+        "aguardando tua decisão")
     await send_text(config.OWNER_CHAT_ID, texto, buttons=[
-        {"text": "✅ Executar", "callback_data": json.dumps({"nonce": prop["nonce"]})},
-        {"text": "❌ Ignorar", "callback_data": json.dumps({"nonce": prop["nonce"] + ":nao"})},
+        {"text": "✅ Executar", "callback_data": json.dumps({"nonce": nonce})},
+        {"text": "❌ Ignorar", "callback_data": json.dumps({"nonce": nonce + ":nao"})},
     ])
+    await store.marcar_entregue(nonce)
+
+
+async def suggest(tipo: str, alvo: str, motivo: str, contexto: list[str]) -> bool:
+    """Publica alerta com botões (usado pelo analisador). True = gravado.
+
+    DT-011: gravar é obrigatório (é o que segura o cursor); entregar pode
+    falhar sem perder o alerta — ele fica 'pendente' e o retry acontece em
+    reentregar_pendentes(). Falha de gravação devolve False e o analisador
+    não avança o checkpoint.
+    """
+    spec = catalog.ACTIONS[tipo]
+    payload = {"tipo": tipo, "alvo": alvo, "motivo": motivo,
+               "contexto": list(contexto)}
+    try:
+        prop = await store.propose(tipo, spec["nivel"], alvo, motivo,
+                                   ttl_s=spec["expira_min"] * 60,
+                                   pendente=payload)
+    except Exception:
+        return False
+    try:
+        await _entrega(prop["nonce"], payload)
+    except Exception:
+        pass  # fica pendente; reentregar_pendentes() tenta na próxima rodada
+    return True
+
+
+async def reentregar_pendentes() -> dict:
+    """Outbox: entrega alertas já gravados sem entrega confirmada.
+
+    Nunca regrava (SELECT puro): o que virou 'entregue' não aparece na
+    fila — retry sem duplicar o confirmado. Devolve {lidos, entregues}.
+    """
+    try:
+        linhas = await store.pendentes_de_entrega()
+    except Exception:
+        return {"lidos": 0, "entregues": 0}
+    entregues = 0
+    for linha in linhas:
+        try:
+            payload = json.loads(linha["resultado"].split(":", 1)[1])
+            await _entrega(linha["nonce"], payload)
+            entregues += 1
+        except Exception:
+            continue
+    return {"lidos": len(linhas), "entregues": entregues}
 
 
 async def daily_report_loop(target_hour: int = 7, target_minute: int = 0) -> None:
