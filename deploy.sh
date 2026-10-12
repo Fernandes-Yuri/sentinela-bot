@@ -7,7 +7,14 @@ cd "$APP_DIR"
 
 echo "[1/4] venv + dependencias"
 python3 -m venv venv 2>/dev/null || true
-./venv/bin/pip install -q -r requirements.txt
+# DT-015: lock com hashes e a unica fonte de versoes em producao; o mesmo
+# que o CI instala. --require-hashes recusa pacote fora do lock.
+if [ -f "requirements.lock" ]; then
+    ./venv/bin/pip install --require-hashes -r requirements.lock -q
+else
+    echo "AVISO: requirements.lock ausente — instalando sem lock (nao reproduzivel)."
+    ./venv/bin/pip install -q -r requirements.txt
+fi
 
 echo "[2/4] verificando tabelas (DDL vive na migration 039 do gateway)"
 DBURL="$(grep '^DATABASE_URL=' /home/ec2-user/braga-gateway/.env | cut -d= -f2-)"
