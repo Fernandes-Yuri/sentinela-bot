@@ -3,7 +3,9 @@
 Regras duras:
 - Só OWNER_CHAT_ID manda; estranho é ignorado em silêncio + gera WARN.
 - Botão vale 1 vez e expira (claim atômico no banco).
-- totp: 1º toque pede código em reply (120 s); totp_duplo: TOTP + 2º toque.
+- totp (DT-009): 1º toque pede código em reply; o reply é vinculado à proposta
+  pela mensagem (totp_state), código válido executa; totp_duplo exige 2º toque
+  com claim próprio. Replay, prazo vencido e reply de outra mensagem não executam.
 - Comandos /status e /resumo geram relatório consolidado instantaneamente.
 - Nenhum segredo em log; falha de executor vira 'falhou' auditado, nunca crash.
 """
@@ -16,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from . import catalog, config, daily_report, host, notifier, store
+from . import catalog, config, daily_report, host, notifier, store, totp_state
 from .totp import TotpGate
 
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -47,12 +49,17 @@ async def _api(client: httpx.AsyncClient, method: str, **params):  # type: ignor
     return r.json()
 
 
-async def send_text(chat: str, text: str, buttons: list[dict] | None = None) -> None:
+async def send_text(chat: str, text: str, buttons: list[dict] | None = None) -> int | None:
+    """Envia e devolve o message_id (DT-009 precisa para vincular o reply à proposta)."""
     async with httpx.AsyncClient() as client:
         payload: dict = {"chat_id": chat, "text": text, "disable_web_page_preview": True}
         if buttons:
             payload["reply_markup"] = {"inline_keyboard": [buttons]}
-        await _api(client, "sendMessage", **payload)
+        resp = await _api(client, "sendMessage", **payload)
+    try:
+        return resp["result"]["message_id"]
+    except (KeyError, TypeError):
+        return None
 
 
 def route_message(msg: dict) -> str:
@@ -83,25 +90,81 @@ async def on_callback(query: dict) -> None:
         await send_text(config.OWNER_CHAT_ID,
                         f"⚠️ WARN — Sentinela Braga\n\nDesconhecido cutucou o bot (chat {chat}). Ignorado.")
         return
-    action = await store.claim(data.get("nonce", ""))
+    nonce = data.get("nonce", "")
+    if data.get("segundo"):
+        # DT-009: segundo aceite do totp_duplo — claim único e auditado.
+        action = await store.claim_segundo_aceite(nonce)
+        if not action:
+            await send_text(chat, "Confirmação expirada, já usada ou cancelada. Sem efeito.")
+            return
+        totp_state.remover(nonce)
+        await execute(action, nonce, chat)
+        return
+    action = await store.claim(nonce)
     if not action:
         await send_text(chat, "Botão expirado ou já usado. Sem efeito.")
         return
     spec = catalog.ACTIONS[action["tipo"]]
     if spec["nivel"] in ("totp", "totp_duplo"):
-        await store.set_status(data["nonce"], "aguardando_totp")
-        await send_text(chat,
-                        f"🔐 TOTP — {spec['titulo']}\n\nResponda esta mensagem com o código de 6 dígitos "
-                        f"(120 s). Alvo: {action['alvo']}")
+        await store.set_status(nonce, "aguardando_totp")
+        mensagem_id = await send_text(
+            chat,
+            f"🔐 TOTP — {spec['titulo']}\n\nResponda esta mensagem com o código de 6 dígitos "
+            f"({config.TOTP_WINDOW_S} s). Alvo: {action['alvo']}")
+        # DT-009: o vínculo mensagem -> proposta é o que faz o reply chegar no
+        # lugar certo e sobrevive a restart.
+        totp_state.registrar(nonce, action["tipo"], action["alvo"], spec["nivel"],
+                             chat, mensagem_id, config.TOTP_WINDOW_S)
         return
-    await execute(action, data["nonce"], chat)
+    await execute(action, nonce, chat)
 
 
 async def on_totp_reply(msg: dict) -> None:
-    # acha a proposta mais recente aguardando TOTP e valida o código
+    """DT-009: resolve o reply de TOTP contra a proposta vinculada à mensagem.
+
+    Código válido executa (totp) ou pede o segundo aceite (totp_duplo).
+    Código inválido, reply de outra mensagem, prazo vencido ou proposta já
+    consumida (replay) nunca executam — cada camada tem sua negação.
+    """
+    reply = msg.get("reply_to_message") or {}
+    estado = totp_state.por_mensagem(reply.get("message_id"))
+    if not estado:
+        await send_text(config.OWNER_CHAT_ID,
+                        "⛔ TOTP negado — nenhuma proposta aguardando código vinculada a essa mensagem.")
+        return
+    if totp_state.expirado(estado):
+        await store.set_status(estado["nonce"], "expirada")
+        totp_state.remover(estado["nonce"])
+        await send_text(config.OWNER_CHAT_ID,
+                        f"⛔ TOTP negado — o prazo de {config.TOTP_WINDOW_S} s dessa proposta expirou.")
+        return
     ok, why = _gate.verify(config.TOTP_SECRET, msg.get("text", ""))
-    await send_text(config.OWNER_CHAT_ID,
-                    f"{'✅' if ok else '⛔'} TOTP {'válido' if ok else 'negado'} — {why}")
+    if not ok:
+        await send_text(config.OWNER_CHAT_ID, f"⛔ TOTP negado — {why}")
+        return
+    action = await store.claim_totp(estado["nonce"])
+    if not action:
+        # replay de reply já consumido ou proposta expirada/cancelada no meio do caminho
+        totp_state.remover(estado["nonce"])
+        await send_text(config.OWNER_CHAT_ID,
+                        "⛔ TOTP negado — proposta já executada, expirada ou cancelada.")
+        return
+    spec = catalog.ACTIONS[action["tipo"]]
+    if spec["nivel"] == "totp_duplo":
+        # Segundo aceite vinculado: novo botão, execução só no callback dele.
+        await store.set_status(estado["nonce"], "aguardando_segundo_aceite")
+        mensagem_id = await send_text(
+            config.OWNER_CHAT_ID,
+            f"✅ Código válido — {spec['titulo']}\n\nNível totp_duplo: toque novamente "
+            f"para confirmar a execução. Alvo: {action['alvo']}",
+            buttons=[{"text": "🔴 Confirmar execução",
+                      "callback_data": json.dumps({"nonce": estado["nonce"], "segundo": True})}])
+        totp_state.registrar(estado["nonce"], action["tipo"], action["alvo"],
+                             spec["nivel"], config.OWNER_CHAT_ID, mensagem_id,
+                             config.TOTP_WINDOW_S, totp_state.ETAPA_SEGUNDO)
+        return
+    totp_state.remover(estado["nonce"])
+    await execute(action, estado["nonce"], config.OWNER_CHAT_ID)
 
 
 EXECUTORS = {
@@ -212,6 +275,8 @@ async def daily_report_loop(target_hour: int = 7, target_minute: int = 0) -> Non
 
 
 async def run_forever() -> None:
+    # DT-009: descarta vínculos de TOTP cujo prazo já passou antes de cair.
+    totp_state.limpar_expirados()
     offset = load_offset()
     async with httpx.AsyncClient() as client:
         while True:

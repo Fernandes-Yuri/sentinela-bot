@@ -146,12 +146,58 @@ async def set_status(nonce: str, status: str, resultado: str = "") -> None:
         await pool.close()
 
 
+async def claim_totp(nonce: str) -> dict | None:
+    """DT-009: resposta TOTP válida — transição atômica única de volta a aprovada.
+
+    Só sai de 'aguardando_totp' uma vez; replay de um segundo reply válido
+    (ou chegada atrasada de uma proposta já executada/expirada) não acha
+    linha e não executa nada.
+    """
+    pool = await _pool()
+    try:
+        row = await pool.fetchrow(
+            """
+            UPDATE sentinel_actions
+            SET status = 'aprovada', decided_at = NOW()
+            WHERE nonce = $1 AND status = 'aguardando_totp' AND expires_at > NOW()
+            RETURNING id, tipo, alvo, motivo, nivel
+            """,
+            nonce,
+        )
+        return dict(row) if row else None
+    finally:
+        await pool.close()
+
+
+async def claim_segundo_aceite(nonce: str) -> dict | None:
+    """DT-009: segundo aceite do totp_duplo — claim único e auditado.
+
+    A execução de uma ação totp_duplo só acontece por aqui; dois toques no
+    botão de confirmação resultam em uma única execução.
+    """
+    pool = await _pool()
+    try:
+        row = await pool.fetchrow(
+            """
+            UPDATE sentinel_actions
+            SET status = 'aprovada', decided_at = NOW()
+            WHERE nonce = $1 AND status = 'aguardando_segundo_aceite' AND expires_at > NOW()
+            RETURNING id, tipo, alvo, motivo, nivel
+            """,
+            nonce,
+        )
+        return dict(row) if row else None
+    finally:
+        await pool.close()
+
+
 async def expire_overdue() -> int:
     pool = await _pool()
     try:
         n = await pool.execute(
             "UPDATE sentinel_actions SET status='expirada' "
-            "WHERE status IN ('proposta','aguardando_totp') AND expires_at <= NOW()"
+            "WHERE status IN ('proposta','aguardando_totp','aguardando_segundo_aceite') "
+            "AND expires_at <= NOW()"
         )
         try:
             return int(n.split()[-1])
@@ -159,4 +205,3 @@ async def expire_overdue() -> int:
             return 0
     finally:
         await pool.close()
-
