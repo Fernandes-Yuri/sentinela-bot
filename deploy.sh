@@ -6,7 +6,20 @@ APP_DIR="/home/ec2-user/braga-sentinel"
 cd "$APP_DIR"
 
 echo "[1/4] venv + dependencias"
-python3 -m venv venv 2>/dev/null || true
+# DT-015: venv no MESMO runtime do lock (CPython 3.12). O `python3` default
+# da EC2 e 3.9 (pip 21.3.1, nao enxerga wheels recentes); se o venv existente
+# nao for 3.12, recria do zero.
+PY_ALVO="python3.12"
+VERSAO_VENV=""
+if [ -x "./venv/bin/python" ]; then
+    VERSAO_VENV=$(./venv/bin/python -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")' 2>/dev/null || echo "")
+fi
+if [ "$VERSAO_VENV" != "3.12" ]; then
+    echo "venv era '$VERSAO_VENV' — recriando com $PY_ALVO"
+    rm -rf venv
+    $PY_ALVO -m venv venv
+fi
+./venv/bin/python -m pip install --upgrade pip -q
 # DT-015: lock com hashes e a unica fonte de versoes em producao; o mesmo
 # que o CI instala. --require-hashes recusa pacote fora do lock.
 if [ -f "requirements.lock" ]; then
