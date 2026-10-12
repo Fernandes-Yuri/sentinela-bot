@@ -1,4 +1,15 @@
-# Sentinela roda na EC2 ao lado do gateway: só o essencial, tudo fixado.
+# Dependencias de RUNTIME do braga-sentinel (EC2, ao lado do gateway).
+#
+# Este ficheiro e o INPUT humano (intervalos). O que instala de facto em
+# CI e na EC2 e o FICHEIRO GERADO requirements.lock, com hashes:
+#
+#   pip install --require-hashes -r requirements.lock
+#
+# Para atualizar: editar as linhas abaixo e regenerar com scripts/gera_lock.sh.
+#
+# Historico (DT-015): o CI instalava `pip install httpx asyncpg boto3 pyotp`
+# — lista avulsa, sem pin, e DIFERENTE deste ficheiro (faltava APScheduler).
+# O comentario "tudo fixado" tambem nao correspondia: 4 dos 5 eram intervalos.
 httpx==0.28.1
 APScheduler>=3.10
 asyncpg>=0.29

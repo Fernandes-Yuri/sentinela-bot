@@ -11,5 +11,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install httpx asyncpg boto3 pyotp
+          cache: pip
+          cache-dependency-path: requirements.lock
+      # DT-015: instala o MESMO lock com hashes que o deploy da EC2.
+      # Antes era `pip install httpx asyncpg boto3 pyotp` — lista avulsa,
+      # sem pin e sem APScheduler, diferente do requirements.txt.
+      - run: pip install --require-hashes -r requirements.lock
       - run: PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"
