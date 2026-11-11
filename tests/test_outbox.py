@@ -36,6 +36,17 @@ class TestSuggest(unittest.TestCase):
         self.assertEqual(kwargs["pendente"]["motivo"], "sqli")
         mock_ok.assert_awaited_once_with("n1")
 
+    def test_alerta_modo_mensageiro_sem_botoes(self):
+        with patch("sentinel.poller.store.propose", new_callable=AsyncMock) as mock_prop, \
+             patch("sentinel.poller.send_text", new_callable=AsyncMock) as mock_send, \
+             patch("sentinel.poller.store.marcar_entregue", new_callable=AsyncMock):
+            mock_prop.return_value = {"id": 1, "nonce": "n1"}
+            ok = asyncio.run(poller.suggest(**_PAYLOAD))
+            self.assertTrue(ok)
+            args, kwargs = mock_send.call_args
+            self.assertIn("Alerta informativo automático", args[1])
+            self.assertIsNone(kwargs.get("buttons"))
+
     def test_falha_no_telegram_grava_e_deixa_pendente(self):
         """Telegram fora: não perde, não levanta — fica para o retry."""
         with patch("sentinel.poller.store.propose", new_callable=AsyncMock) as mock_prop, \

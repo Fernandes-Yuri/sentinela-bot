@@ -86,18 +86,29 @@ def get_uptime_text() -> str:
 
 
 async def check_gateway_health(url: str = "http://127.0.0.1:8080/health") -> dict:
-    """Verifica resposta e latência do endpoint de saúde do gateway."""
+    """Verifica resposta e latência do endpoint de saúde (/health e /ready) do gateway."""
     t0 = time.time()
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
             r = await client.get(url)
             lat_ms = round((time.time() - t0) * 1000, 1)
             ok = r.status_code == 200
+
+            # Prova de prontidão fim-a-fim (se rota base permitir)
+            ready_info = ""
+            if url.endswith("/health"):
+                ready_url = url[:-7] + "/ready"
+                try:
+                    r_ready = await client.get(ready_url)
+                    ready_info = f" · ready {'ok' if r_ready.status_code == 200 else str(r_ready.status_code)}"
+                except Exception:
+                    pass
+
             return {
                 "ok": ok,
                 "status": r.status_code,
                 "lat_ms": lat_ms,
-                "text": f"{'✅' if ok else '❌'} HTTP {r.status_code} ({lat_ms} ms)",
+                "text": f"{'✅' if ok else '❌'} HTTP {r.status_code} ({lat_ms} ms{ready_info})",
             }
     except Exception as e:
         return {

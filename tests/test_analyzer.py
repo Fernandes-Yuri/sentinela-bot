@@ -223,6 +223,17 @@ class TestProcessAndNotify(_Base):
                 contexto=["IP: 198.51.100.5", "Rota: /api/v1?id=1'--"],
             )
 
+    def test_analyzer_loop_registra_erro_em_excecao(self):
+        with patch("sentinel.analyzer.process_and_notify", new_callable=AsyncMock) as mock_p, \
+             patch("sentinel.analyzer.heartbeat.registra_erro") as mock_hb, \
+             patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+            mock_p.side_effect = [RuntimeError("falha no banco"), asyncio.CancelledError()]
+            mock_sleep.return_value = None
+
+            asyncio.run(analyzer.analyzer_loop(interval_s=1))
+
+            mock_hb.assert_called_once_with("falha no banco")
+
 
 if __name__ == "__main__":
     unittest.main()

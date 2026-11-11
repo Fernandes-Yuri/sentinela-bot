@@ -20,11 +20,12 @@ ICON = {"INFO": "ℹ️", "WARN": "⚠️", "CRIT": "🚨"}
 
 
 def format_alert(nivel: str, titulo: str, quando: str, linhas: list[str],
-                 acao: str, api: str = "/health ok") -> str:
-    """Monta alerta estruturado em seções (título, evidências, ação)."""
+                 acao: str = "Alerta informativo automático", api: str = "/health ok") -> str:
+    """Monta alerta estruturado em seções (título, evidências, modo)."""
     cabeca = f"{ICON.get(nivel, 'ℹ️')} {nivel} — Sentinela Braga"
+    tempo = f"🕒 {quando}\n" if quando else ""
     corpo = "\n".join(f"• {ln}" for ln in linhas)
-    return f"{cabeca}\n\n{titulo}\n\n{corpo}\n\n• Ação: {acao}\n• API: {api}"
+    return f"{cabeca}\n\n{titulo}\n{tempo}\n{corpo}\n\n• Status: {acao}"
 
 
 def send(nivel: str, titulo: str, detalhe: str, ip: str = "-") -> bool:

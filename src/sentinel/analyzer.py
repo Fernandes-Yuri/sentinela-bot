@@ -294,6 +294,6 @@ async def analyzer_loop(interval_s: int = 60) -> None:
             await process_and_notify()
         except asyncio.CancelledError:
             break
-        except Exception:
-            pass
+        except Exception as exc:
+            heartbeat.registra_erro(str(exc))
         await asyncio.sleep(interval_s)
