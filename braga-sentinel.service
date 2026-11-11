@@ -12,5 +12,11 @@ Restart=always
 RestartSec=10
 NoNewPrivileges=yes
 
+# DT-010: Isolamento de processo e menor privilegio
+# Impede leitura de credenciais do Cloudflare Tunnel e isola sistema de arquivos
+ProtectSystem=full
+PrivateTmp=true
+InaccessiblePaths=/etc/cloudflared
+
 [Install]
 WantedBy=multi-user.target
