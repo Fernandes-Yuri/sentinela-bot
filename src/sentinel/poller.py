@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 
@@ -39,7 +41,10 @@ def load_offset() -> int:
 
 
 def save_offset(offset: int) -> None:
-    open(_offset_path(), "w").write(str(offset))
+    p = Path(_offset_path())
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(str(offset), encoding="utf-8")
+    os.replace(tmp, p)
 
 
 async def _api(client: httpx.AsyncClient, method: str, **params):  # type: ignore[no-untyped-def]
@@ -187,37 +192,41 @@ async def execute(action: dict, nonce: str, chat: str) -> None:
 
 
 async def _entrega(nonce: str, payload: dict) -> None:
-    """Manda o alerta no Telegram e confirma a entrega no registro.
+    """Manda o alerta informativo no Telegram e confirma a entrega no registro (modo mensageiro).
 
     Só depois do envio funcionar é que marcar_entregue roda — se o envio
-    falhar, a proposta continua 'pendente' e o outbox tenta de novo.
+    falhar, o alerta continua 'pendente' e o outbox tenta de novo.
     """
-    spec = catalog.ACTIONS[payload["tipo"]]
+    spec = catalog.ACTIONS.get(payload["tipo"], {})
+    titulo = spec.get("titulo", f"Detecção: {payload['tipo']}")
+    nivel = payload.get("nivel", "WARN")
     texto = notifier.format_alert(
-        "CRIT", spec["titulo"], time.strftime("%d/%m %H:%M"),
-        payload["contexto"] + [f"Recomendado: {spec['recomendado']}"],
-        "aguardando tua decisão")
-    await send_text(config.OWNER_CHAT_ID, texto, buttons=[
-        {"text": "✅ Executar", "callback_data": json.dumps({"nonce": nonce})},
-        {"text": "❌ Ignorar", "callback_data": json.dumps({"nonce": nonce + ":nao"})},
-    ])
+        nivel=nivel,
+        titulo=titulo,
+        quando=time.strftime("%d/%m %H:%M"),
+        linhas=payload["contexto"],
+        acao="Alerta informativo automático (modo mensageiro)",
+    )
+    # Modo mensageiro puro: sem botões de inline keyboard
+    await send_text(config.OWNER_CHAT_ID, texto)
     await store.marcar_entregue(nonce)
 
 
 async def suggest(tipo: str, alvo: str, motivo: str, contexto: list[str]) -> bool:
-    """Publica alerta com botões (usado pelo analisador). True = gravado.
+    """Publica alerta informativo no Telegram (modo mensageiro). True = gravado.
 
     DT-011: gravar é obrigatório (é o que segura o cursor); entregar pode
     falhar sem perder o alerta — ele fica 'pendente' e o retry acontece em
     reentregar_pendentes(). Falha de gravação devolve False e o analisador
     não avança o checkpoint.
     """
-    spec = catalog.ACTIONS[tipo]
-    payload = {"tipo": tipo, "alvo": alvo, "motivo": motivo,
+    spec = catalog.ACTIONS.get(tipo, {"expira_min": 15, "nivel": "toque"})
+    nivel = "CRIT" if any("CRIT" in str(x) or "SQLi" in str(x) or "varredura" in str(x) for x in (motivo, str(contexto))) else "WARN"
+    payload = {"tipo": tipo, "nivel": nivel, "alvo": alvo, "motivo": motivo,
                "contexto": list(contexto)}
     try:
-        prop = await store.propose(tipo, spec["nivel"], alvo, motivo,
-                                   ttl_s=spec["expira_min"] * 60,
+        prop = await store.propose(tipo, spec.get("nivel", "toque"), alvo, motivo,
+                                   ttl_s=spec.get("expira_min", 15) * 60,
                                    pendente=payload)
     except Exception:
         return False
@@ -296,7 +305,9 @@ async def run_forever() -> None:
                                 config.OWNER_CHAT_ID,
                                 "⚠️ WARN — Sentinela Braga\n\nDesconhecido falou com o bot. Ignorado em silêncio.")
                         elif kind == "totp_reply":
-                            await on_totp_reply(upd["message"])
+                            await send_text(
+                                config.OWNER_CHAT_ID,
+                                "🛡️ O Sentinela opera em modo mensageiro puro. Aprovações interativas foram desativadas.")
                         elif kind == "status_cmd":
                             relatorio = await daily_report.generate_daily_report(
                                 title="📊 Relatório sob Demanda — Sentinela Braga"
@@ -304,12 +315,22 @@ async def run_forever() -> None:
                             await send_text(config.OWNER_CHAT_ID, relatorio)
                         elif kind == "help_cmd":
                             ajuda = (
-                                "🛡️ Sentinela Braga — Comandos disponíveis:\n\n"
-                                "• /status ou /resumo : Gera o relatório de saúde do sistema agora\n"
-                                "• /help ou /ajuda : Mostra os comandos disponíveis\n\n"
+                                "🛡️ Sentinela Braga — Mensageiro & Vigia da Gateway API\n\n"
+                                "Opero em modo puramente observador e mensageiro. Notifico anomalias "
+                                "e ameaças em tempo real e consolido a saúde da infraestrutura.\n\n"
+                                "Comandos disponíveis:\n"
+                                "• /status ou /resumo : Gera o relatório consolidado de saúde e tráfego agora\n"
+                                "• /help ou /ajuda : Exibe esta mensagem explicativa\n\n"
                                 "O relatório diário também é enviado automaticamente todos os dias às 07:00 BRT."
                             )
                             await send_text(config.OWNER_CHAT_ID, ajuda)
+                        elif kind == "dono":
+                            info = (
+                                "🛡️ Sentinela Braga — Modo Mensageiro\n\n"
+                                "Sou o vigia automático da Gateway API. Envie /status para verificar a saúde "
+                                "do sistema agora ou /help para ajuda."
+                            )
+                            await send_text(config.OWNER_CHAT_ID, info)
                 await store.expire_overdue()
             except Exception:
                 await asyncio.sleep(5)
