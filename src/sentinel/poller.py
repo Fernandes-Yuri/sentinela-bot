@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 
-from . import billing, catalog, config, daily_report, host, notifier, store, totp_state
+from . import backup_audit, billing, catalog, config, daily_report, host, notifier, store, totp_state
 from .totp import TotpGate
 
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -81,6 +81,8 @@ def route_message(msg: dict) -> str:
         return "status_cmd"
     if text in ("/saldo", "saldo", "/custos", "custos", "/gastos", "gastos"):
         return "cost_cmd"
+    if text in ("/backup", "backup", "/backups", "backups"):
+        return "backup_cmd"
     if text in ("/help", "help", "/ajuda", "ajuda", "/start", "start"):
         return "help_cmd"
 
@@ -318,6 +320,9 @@ async def run_forever() -> None:
                         elif kind == "cost_cmd":
                             relatorio_custos = await billing.format_cost_report()
                             await send_text(config.OWNER_CHAT_ID, relatorio_custos)
+                        elif kind == "backup_cmd":
+                            relatorio_backup = await backup_audit.get_backup_status_report()
+                            await send_text(config.OWNER_CHAT_ID, relatorio_backup)
                         elif kind == "help_cmd":
                             ajuda = (
                                 "🛡️ Sentinela Braga — Mensageiro & Vigia da Gateway API\n\n"
@@ -326,6 +331,7 @@ async def run_forever() -> None:
                                 "Comandos disponíveis:\n"
                                 "• /status ou /resumo : Gera o relatório consolidado de saúde e tráfego agora\n"
                                 "• /saldo ou /custos : Exibe o saldo de créditos AWS, consumo diário e autonomia estimada\n"
+                                "• /backup ou /backups : Audita os backups soberanos no Cloudflare R2 e integridade\n"
                                 "• /help ou /ajuda : Exibe esta mensagem explicativa\n\n"
                                 "O relatório diário também é enviado automaticamente todos os dias às 07:00 BRT."
                             )
@@ -333,8 +339,8 @@ async def run_forever() -> None:
                         elif kind == "dono":
                             info = (
                                 "🛡️ Sentinela Braga — Modo Mensageiro\n\n"
-                                "Sou o vigia automático da Gateway API. Envie /status para verificar a saúde "
-                                "do sistema agora ou /help para ajuda."
+                                "Sou o vigia automático da Gateway API. Envie /status para verificar a saúde, "
+                                "/backup para auditoria do R2 ou /help para ajuda."
                             )
                             await send_text(config.OWNER_CHAT_ID, info)
                 await store.expire_overdue()

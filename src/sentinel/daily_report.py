@@ -17,7 +17,7 @@ from pathlib import Path
 import asyncpg
 import httpx
 
-from . import billing, config, heartbeat
+from . import backup_audit, billing, config, heartbeat
 
 
 def get_disk_usage(path: str = "/") -> dict:
@@ -292,6 +292,11 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
     cost_summary = await billing.get_aws_cost_summary()
     linhas.append("")
     linhas.extend(billing.format_daily_report_section(cost_summary))
+
+    backup_summary = await backup_audit.get_backup_summary_for_daily_report()
+    linhas.append("")
+    linhas.append("📦 Backup Soberano (Cloudflare R2):")
+    linhas.append(f"• {backup_summary['text']}")
 
     return "\n".join(linhas)
 
