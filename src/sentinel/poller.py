@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 
-from . import catalog, config, daily_report, host, notifier, store, totp_state
+from . import billing, catalog, config, daily_report, host, notifier, store, totp_state
 from .totp import TotpGate
 
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -79,6 +79,8 @@ def route_message(msg: dict) -> str:
     text = (msg.get("text") or "").strip().lower()
     if text in ("/status", "status", "/resumo", "resumo"):
         return "status_cmd"
+    if text in ("/saldo", "saldo", "/custos", "custos", "/gastos", "gastos"):
+        return "cost_cmd"
     if text in ("/help", "help", "/ajuda", "ajuda", "/start", "start"):
         return "help_cmd"
 
@@ -313,6 +315,9 @@ async def run_forever() -> None:
                                 title="📊 Relatório sob Demanda — Sentinela Braga"
                             )
                             await send_text(config.OWNER_CHAT_ID, relatorio)
+                        elif kind == "cost_cmd":
+                            relatorio_custos = await billing.format_cost_report()
+                            await send_text(config.OWNER_CHAT_ID, relatorio_custos)
                         elif kind == "help_cmd":
                             ajuda = (
                                 "🛡️ Sentinela Braga — Mensageiro & Vigia da Gateway API\n\n"
@@ -320,6 +325,7 @@ async def run_forever() -> None:
                                 "e ameaças em tempo real e consolido a saúde da infraestrutura.\n\n"
                                 "Comandos disponíveis:\n"
                                 "• /status ou /resumo : Gera o relatório consolidado de saúde e tráfego agora\n"
+                                "• /saldo ou /custos : Exibe o saldo de créditos AWS, consumo diário e autonomia estimada\n"
                                 "• /help ou /ajuda : Exibe esta mensagem explicativa\n\n"
                                 "O relatório diário também é enviado automaticamente todos os dias às 07:00 BRT."
                             )

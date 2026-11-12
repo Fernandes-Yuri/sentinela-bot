@@ -49,9 +49,16 @@ class TestDailyReport(unittest.TestCase):
     def test_generate_daily_report_com_metricas(self):
         with patch("sentinel.daily_report.check_gateway_health", new_callable=AsyncMock) as mock_gw, \
              patch("sentinel.daily_report.check_database_status", new_callable=AsyncMock) as mock_db, \
-             patch("sentinel.daily_report.collect_traffic_metrics", new_callable=AsyncMock) as mock_traffic:
+             patch("sentinel.daily_report.collect_traffic_metrics", new_callable=AsyncMock) as mock_traffic, \
+             patch("sentinel.billing.get_aws_cost_summary", new_callable=AsyncMock) as mock_billing:
             mock_gw.return_value = {"ok": True, "status": 200, "lat_ms": 3.2, "text": "✅ HTTP 200 (3.2 ms)"}
             mock_db.return_value = {"ok": True, "blocked": 0, "text": "✅ Conectado (0 bloqueios)"}
+            mock_billing.return_value = {
+                "ok": True,
+                "credits": {"has_credits": True, "estimated": 41.83, "initial": 100.0, "expiration": "15/09/2027"},
+                "costs": {"has_costs": True, "yesterday_cost": 1.01, "avg_daily_cost": 1.19},
+                "days_remaining": 35,
+            }
             mock_traffic.return_value = {
                 "has_data": True,
                 "total": 1500,
@@ -73,6 +80,9 @@ class TestDailyReport(unittest.TestCase):
             self.assertIn("gateway: 1495", report)
             self.assertIn("Top rotas: /api/app/latest (1400)", report)
             self.assertIn("Sinais fora do padrão: not_found: 10", report)
+            self.assertIn("💰 Custos e Saldo AWS:", report)
+            self.assertIn("Saldo de créditos: $41.83 restantes", report)
+            self.assertIn("Consumo ontem: $1.01", report)
 
 
 if __name__ == "__main__":

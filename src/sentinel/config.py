@@ -39,6 +39,11 @@ INSTANCE_ID = "i-04728dd8094ed0e78"
 AWS_REGION = "us-east-2"
 SG_ID = "sg-0d05f11a4220a4224"
 
+# Escopo de monitoramento de custos e créditos AWS
+AWS_ACCOUNT_ID = env("AWS_ACCOUNT_ID", "397759110014")
+AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", "")
+AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", "")
+
 BUTTON_TTL_S = 900       # botão de uso único expira em 15 min
 TOTP_WINDOW_S = 120      # 120 s para responder com o código
 TOTP_MAX_ERRORS = 5      # 5 erros seguidos travam aprovações

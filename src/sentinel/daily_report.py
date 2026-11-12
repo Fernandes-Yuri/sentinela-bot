@@ -17,7 +17,7 @@ from pathlib import Path
 import asyncpg
 import httpx
 
-from . import config, heartbeat
+from . import billing, config, heartbeat
 
 
 def get_disk_usage(path: str = "/") -> dict:
@@ -288,6 +288,10 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
     linhas.append(f"• Bloqueios em vigor: {db.get('blocked', 0)} IP(s)")
     # DT-011: atraso/checkpoint do analisador visíveis (DT-013 soma erros)
     linhas.append(f"• Analisador: {heartbeat.linha()}")
+
+    cost_summary = await billing.get_aws_cost_summary()
+    linhas.append("")
+    linhas.extend(billing.format_daily_report_section(cost_summary))
 
     return "\n".join(linhas)
 

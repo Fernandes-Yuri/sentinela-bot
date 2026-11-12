@@ -32,6 +32,14 @@ class TestRoteamento(unittest.TestCase):
         self.assertEqual(poller.route_message(_msg("123", text="/resumo")), "status_cmd")
         self.assertEqual(poller.route_message(_msg("123", text="resumo")), "status_cmd")
 
+    def test_comandos_de_custos_e_saldo(self):
+        self.assertEqual(poller.route_message(_msg("123", text="/saldo")), "cost_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="saldo")), "cost_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="/custos")), "cost_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="custos")), "cost_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="/gastos")), "cost_cmd")
+        self.assertEqual(poller.route_message(_msg("123", text="gastos")), "cost_cmd")
+
     def test_comandos_de_ajuda(self):
         self.assertEqual(poller.route_message(_msg("123", text="/help")), "help_cmd")
         self.assertEqual(poller.route_message(_msg("123", text="/ajuda")), "help_cmd")
