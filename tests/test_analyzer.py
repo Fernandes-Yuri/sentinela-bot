@@ -98,6 +98,30 @@ class TestCheckRecentEvents(_Base):
             # não avança checkpoint (isso é decisão de process_and_notify)
             self.assertIsNone(analyzer.carrega_checkpoint())
 
+    def test_normal_route_without_ua_generates_no_findings(self):
+        """Rotas normais sem UA não devem gerar alertas falso-positivos nem sugestão de banimento."""
+        mock_events = [{
+            "id": 1,
+            "occurred_at": datetime.now(timezone.utc).replace(microsecond=0)
+                           - timedelta(seconds=30),
+            "ip": "2804:dec:507:9900:3f35:cf8:9e5:b7db",
+            "route": "/api/catalog/grocery-ingredients",
+            "method": "GET",
+            "status": 200,
+            "duration_ms": 15,
+            "signal": "normal",
+            "source": "gateway",
+        }]
+
+        fake = _FakeConn(mock_events)
+        with patch("sentinel.config.database_url", return_value="postgresql://mock"), \
+             patch("sentinel.analyzer.asyncpg.connect", new_callable=AsyncMock) as mock_conn:
+            mock_conn.return_value = fake
+
+            lote = asyncio.run(analyzer.check_recent_events())
+            self.assertEqual(len(lote["eventos"]), 1)
+            self.assertEqual(len(lote["findings"]), 0)
+
     def test_sem_banco_propaga_em_vez_de_vazio(self):
         """Sem DATABASE_URL não é 'rodada vazia saudável' (base do DT-013)."""
         with patch("sentinel.config.database_url", return_value=""):

@@ -41,6 +41,4 @@ def match_signature(path: str, query: str = "", user_agent: str = "") -> tuple[s
         return ("WARN", f"padrão template-injection: {path[:120]}")
     if user_agent and _SCANNER_UA.search(user_agent):
         return ("WARN", f"UA de scanner: {user_agent[:80]}")
-    if not user_agent and path not in ("/health", "/api/app/latest"):
-        return ("INFO", "sem UA fora de rota pública de versão")
     return None
