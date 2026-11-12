@@ -83,6 +83,7 @@ class TestDailyReport(unittest.TestCase):
             self.assertIn("💰 Custos e Saldo AWS:", report)
             self.assertIn("Saldo de créditos: $41.83 restantes", report)
             self.assertIn("Consumo ontem: $1.01", report)
+            self.assertIn("Backup Soberano (Cloudflare R2):", report)
 
 
 if __name__ == "__main__":
