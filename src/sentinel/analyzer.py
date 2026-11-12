@@ -139,7 +139,7 @@ def avalia_eventos(events: list[dict]) -> list[dict]:
         match = signatures.match_signature(route)
         if match:
             nivel, motivo = match
-            if should_alert(ip, motivo):
+            if nivel in ("CRIT", "WARN") and should_alert(ip, motivo):
                 findings.append({
                     "nivel": nivel,
                     "tipo": "ban_ip",
