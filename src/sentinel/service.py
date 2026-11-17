@@ -3,18 +3,20 @@ from __future__ import annotations
 
 import asyncio
 
-from . import analyzer, config, poller
+from . import analyzer, config, poller, watchdog
 
 
 async def run_all() -> None:
-    # Inicia a rotina de envio diário às 07:00 BRT e o analisador de anomalias (60s)
+    # Inicia a rotina de envio diário às 07:00 BRT, analisador (60s) e watchdog preventivo (30s)
     scheduler_task = asyncio.create_task(poller.daily_report_loop())
     analyzer_task = asyncio.create_task(analyzer.analyzer_loop(interval_s=60))
+    watchdog_task = asyncio.create_task(watchdog.watchdog_loop(interval_s=30))
     try:
         await poller.run_forever()
     finally:
         scheduler_task.cancel()
         analyzer_task.cancel()
+        watchdog_task.cancel()
 
 
 def main() -> None:
