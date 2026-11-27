@@ -6,6 +6,7 @@ só reenvia após 15 min. Falha de envio nunca quebra o analisador.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 
@@ -50,5 +51,20 @@ def send(nivel: str, titulo: str, detalhe: str, ip: str = "-") -> bool:
         if ok:
             _last_sent[key] = now
         return ok
+    except Exception:
+        return False
+
+
+async def send_async(nivel: str, titulo: str, detalhe: str, ip: str = "-") -> bool:
+    """Envia o alerta sem bloquear o event loop do watchdog.
+
+    `send` usa httpx.get (sincrono); em contextos async use esta versao,
+    que roda a chamada em uma thread com timeout explicito.
+    """
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(send, nivel, titulo, detalhe, ip),
+            timeout=_TIMEOUT + 2.0,
+        )
     except Exception:
         return False

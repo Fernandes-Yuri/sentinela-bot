@@ -18,7 +18,7 @@ from . import config
 async def _pool() -> asyncpg.Pool:
     url = config.database_url()
     if not url:
-        raise RuntimeError("sem DATABASE_URL (SENTINEL_DATABASE_URL ou gateway .env)")
+        raise RuntimeError("sem SENTINEL_DATABASE_URL (credencial exclusiva do sentinela)")
     return await asyncpg.create_pool(url, min_size=1, max_size=2)
 
 
