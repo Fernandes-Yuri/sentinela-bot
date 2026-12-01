@@ -69,6 +69,7 @@ PYEOF
 echo "[3/4] reiniciando braga-sentinel"
 sudo cp braga-sentinel.service /etc/systemd/system/braga-sentinel.service
 sudo systemctl daemon-reload
+sudo systemctl enable braga-sentinel.service
 sudo systemctl restart braga-sentinel.service
 sleep 5
 systemctl is-active braga-sentinel.service
