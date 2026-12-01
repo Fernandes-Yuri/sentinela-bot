@@ -30,8 +30,10 @@ else
 fi
 
 echo "[2/4] verificando tabelas (DDL vive na migration 039 do gateway)"
-DBURL="$(grep '^DATABASE_URL=' /home/ec2-user/braga-gateway/.env | cut -d= -f2-)"
-[ -n "$DBURL" ] || { echo "sem DATABASE_URL no .env do gateway"; exit 1; }
+RUNTIME_ENV=/run/braga-saude/gateway.env
+[ -r "$RUNTIME_ENV" ] || { echo "ambiente runtime do gateway ausente"; exit 1; }
+DBURL="$(grep '^DATABASE_URL=' "$RUNTIME_ENV" | cut -d= -f2-)"
+[ -n "$DBURL" ] || { echo "sem DATABASE_URL no ambiente runtime do gateway"; exit 1; }
 export PGURL="$DBURL"
 ./venv/bin/python - <<'PYEOF'
 import asyncio, asyncpg, os

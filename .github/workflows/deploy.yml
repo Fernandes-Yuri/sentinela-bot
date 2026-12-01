@@ -8,38 +8,61 @@ concurrency:
   group: sentinela-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: us-east-2
+  GATEWAY_INSTANCE_ID: i-08ac800113348b28a
+  DEPLOY_BUCKET: braga-saude-deploy-314900493080
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-2
+          role-to-assume: arn:aws:iam::314900493080:role/braga-saude-gateway-github-deploy
+          role-session-name: sentinela-deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Deploy via AWS SSM Run Command
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REF_NAME: ${{ github.ref_name }}
+          TARGET_COMMIT: ${{ github.sha }}
         run: |
           echo "Disparando deploy do sentinela na EC2 via AWS SSM..."
-          cat << EOF > /tmp/ssm_params.json
-          {
-            "commands": [
-              "if [ ! -d /home/ec2-user/braga-sentinel/.git ]; then runuser -u ec2-user -- git clone https://x-access-token:${GH_TOKEN}@github.com/Fernandes-Yuri/sentinela-bot.git /home/ec2-user/braga-sentinel-tmp && shopt -s dotglob && mv /home/ec2-user/braga-sentinel-tmp/* /home/ec2-user/braga-sentinel/ && rm -rf /home/ec2-user/braga-sentinel-tmp; fi",
-              "runuser -u ec2-user -- git -C /home/ec2-user/braga-sentinel remote set-url origin https://x-access-token:${GH_TOKEN}@github.com/Fernandes-Yuri/sentinela-bot.git",
-              "runuser -u ec2-user -- git -C /home/ec2-user/braga-sentinel fetch origin ${REF_NAME}",
-              "runuser -u ec2-user -- git -C /home/ec2-user/braga-sentinel reset --hard origin/${REF_NAME}",
-              "runuser -u ec2-user -- git -C /home/ec2-user/braga-sentinel remote set-url origin git@github.com:Fernandes-Yuri/sentinela-bot.git",
-              "runuser -u ec2-user -- bash /home/ec2-user/braga-sentinel/deploy.sh"
-            ]
-          }
-          EOF
+          tar --exclude=.git -czf /tmp/sentinela-source.tar.gz .
+          artifact_key="source/sentinela-${TARGET_COMMIT}.tar.gz"
+          aws s3 cp /tmp/sentinela-source.tar.gz "s3://${DEPLOY_BUCKET}/${artifact_key}"
+          export ARTIFACT_URL
+          ARTIFACT_URL=$(aws s3 presign "s3://${DEPLOY_BUCKET}/${artifact_key}" --expires-in 900)
+
+          python3 - <<'PY' > /tmp/ssm_params.json
+          import json, os
+
+          url = os.environ["ARTIFACT_URL"]
+          script = "\n".join([
+              "set -euo pipefail",
+              "dnf install -y rsync python3.12 python3.12-pip",
+              "rm -rf /tmp/braga-sentinel-release && mkdir -p /tmp/braga-sentinel-release /home/ec2-user/braga-sentinel",
+              f"curl -fsSL --max-time 120 {json.dumps(url)} -o /tmp/sentinela-source.tar.gz",
+              "tar -xzf /tmp/sentinela-source.tar.gz -C /tmp/braga-sentinel-release",
+              "rsync -a --delete --exclude venv /tmp/braga-sentinel-release/ /home/ec2-user/braga-sentinel/",
+              "chown -R ec2-user:ec2-user /home/ec2-user/braga-sentinel",
+              "runuser -u ec2-user -- bash /home/ec2-user/braga-sentinel/deploy.sh",
+              "rm -rf /tmp/braga-sentinel-release /tmp/sentinela-source.tar.gz",
+          ])
+          print(json.dumps({"commands": [script]}))
+          PY
 
           COMMAND_ID=$(aws ssm send-command \
-            --instance-ids "i-04728dd8094ed0e78" \
+            --instance-ids "$GATEWAY_INSTANCE_ID" \
             --document-name "AWS-RunShellScript" \
             --parameters file:///tmp/ssm_params.json \
             --query "Command.CommandId" \
@@ -47,15 +70,15 @@ jobs:
           rm -f /tmp/ssm_params.json
 
           echo "Comando SSM: $COMMAND_ID — aguardando conclusao..."
-          aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "i-04728dd8094ed0e78" || true
+          aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "$GATEWAY_INSTANCE_ID" || true
 
-          STATUS=$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "i-04728dd8094ed0e78" --query "Status" --output text)
+          STATUS=$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$GATEWAY_INSTANCE_ID" --query "Status" --output text)
           echo "Status final: $STATUS"
           echo "=== STDOUT ==="
-          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "i-04728dd8094ed0e78" --query "StandardOutputContent" --output text
+          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$GATEWAY_INSTANCE_ID" --query "StandardOutputContent" --output text
 
           if [ "$STATUS" != "Success" ]; then
             echo "=== STDERR ==="
-            aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "i-04728dd8094ed0e78" --query "StandardErrorContent" --output text
+            aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$GATEWAY_INSTANCE_ID" --query "StandardErrorContent" --output text
             exit 1
           fi
