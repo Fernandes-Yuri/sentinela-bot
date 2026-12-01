@@ -16,7 +16,7 @@ NoNewPrivileges=yes
 # Impede leitura de credenciais do Cloudflare Tunnel e isola sistema de arquivos
 ProtectSystem=full
 PrivateTmp=true
-InaccessiblePaths=/etc/cloudflared
+InaccessiblePaths=-/etc/cloudflared
 
 [Install]
 WantedBy=multi-user.target
