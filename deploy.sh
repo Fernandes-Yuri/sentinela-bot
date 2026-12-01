@@ -32,7 +32,13 @@ fi
 echo "[2/4] verificando tabelas (DDL vive na migration 039 do gateway)"
 RUNTIME_ENV=/run/braga-saude/gateway.env
 [ -r "$RUNTIME_ENV" ] || { echo "ambiente runtime do gateway ausente"; exit 1; }
-DBURL="$(grep '^DATABASE_URL=' "$RUNTIME_ENV" | cut -d= -f2-)"
+# O bundle e normalizado com quoting POSIX antes de chegar a /run. Carrega-lo
+# pelo shell remove as aspas sem expor o valor nos logs.
+set -a
+# shellcheck disable=SC1090
+source "$RUNTIME_ENV"
+set +a
+DBURL="${DATABASE_URL:-}"
 [ -n "$DBURL" ] || { echo "sem DATABASE_URL no ambiente runtime do gateway"; exit 1; }
 export PGURL="$DBURL"
 ./venv/bin/python - <<'PYEOF'
