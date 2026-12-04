@@ -5,6 +5,7 @@ Métricas coletadas:
 - Saúde do Banco de Dados RDS (PostgreSQL) e contagem de IPs bloqueados
 - Recursos do sistema (Uso de disco, memória livre e uptime)
 - Agregação de tráfego das últimas 24h a partir de security_request_events
+- Custos estimados a partir do catálogo local de serviços (sem API de billing)
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from pathlib import Path
 import asyncpg
 import httpx
 
-from . import backup_audit, billing, config, heartbeat
+from . import backup_audit, config, cost_model, heartbeat
 
 
 def get_disk_usage(path: str = "/") -> dict:
@@ -289,9 +290,10 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
     # DT-011: atraso/checkpoint do analisador visíveis (DT-013 soma erros)
     linhas.append(f"• Analisador: {heartbeat.linha()}")
 
-    cost_summary = await billing.get_aws_cost_summary()
+    # Custos: estimativa pelo catálogo local de serviços — o SCP da Org nega
+    # billing:GetCredits, então o bot não depende mais de API de faturamento.
     linhas.append("")
-    linhas.extend(billing.format_daily_report_section(cost_summary))
+    linhas.extend(cost_model.format_daily_report_section())
 
     backup_summary = await backup_audit.get_backup_summary_for_daily_report()
     linhas.append("")

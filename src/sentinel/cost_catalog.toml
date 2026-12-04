@@ -1,0 +1,186 @@
+# =============================================================================
+# Catálogo de custos estimados — Braga Saúde / Sentinela
+# =============================================================================
+# FONTE DA VERDADE do custo diário exibido pelo bot. O Sentinela NÃO usa a API
+# de billing/credits da AWS (o SCP da Organização nega `billing:GetCredits`).
+# Toda vez que um serviço for CONTRATADO, ALTERADO (downgrade/upgrade) ou
+# ENCERRADO, edite este arquivo no MESMO PR e atualize [meta].updated_at.
+# O deploy normal (`master` -> pipeline) publica a mudança na EC2.
+#
+# Regras do contrato (validadas por `python -m sentinel.cost_model --check`):
+# - `preco_usd` é o preço UNITÁRIO em US$ por 1 unidade na periodicidade de
+#   `unidade` ("hora", "dia" ou "mes").
+# - `quantidade` é quantas unidades desse preço estão ativas hoje.
+# - custo do serviço = preco_usd * quantidade no período; o módulo converte
+#   entre dia e mês com a convenção 1 dia = 24 h e 1 mês = 30,4 dias.
+# - Serviço no plano gratuito: `gratuito = true` e `preco_usd = 0.0`
+#   (explícito; sem essa flag preço zero é erro de catálogo).
+# - Preços são ESTIMATIVAS de tabela pública (AWS Pricing, região us-east-2),
+#   não valores faturados. Revalidar mensalmente — ver docs/CUSTOS-ESTIMADOS.md.
+#
+# Verificado ao vivo em 04/12/2026 (conta corporativa 314900493080, us-east-2).
+# =============================================================================
+
+[meta]
+updated_at = "2026-12-04"      # data da última revisão dos preços (ISO AAAA-MM-DD)
+currency = "USD"
+region = "us-east-2"
+# Saldo total disponível (opcional). 0.0 = não configurado.
+# Sobrescrevível no ambiente por SENTINEL_AWS_BALANCE_USD.
+balance_usd = 0.0
+# Data (ISO) a que o saldo se refere. Vazio = não configurado.
+# Sobrescrevível no ambiente por SENTINEL_AWS_BALANCE_AS_OF.
+balance_as_of = ""
+
+# -----------------------------------------------------------------------------
+# EC2 — duas instâncias t4g.micro on-demand (gateway e webservice)
+# -----------------------------------------------------------------------------
+
+[[servico]]
+id = "ec2-gateway"
+descricao = "EC2 t4g.micro gateway (i-08ac800113348b28a, 3.148.191.227)"
+preco_usd = 0.0084
+unidade = "hora"
+quantidade = 1
+ativo = true
+notas = "On-demand us-east-2. AWS Pricing EC2, revisado 04/12/2026. Roda gateway/edge/chat/sentinela."
+
+[[servico]]
+id = "ec2-webservice"
+descricao = "EC2 t4g.micro webservice (i-0f59a452c1f8d4331, 18.119.167.212)"
+preco_usd = 0.0084
+unidade = "hora"
+quantidade = 1
+ativo = true
+notas = "On-demand us-east-2. AWS Pricing EC2, revisado 04/12/2026. Roda o painel admin (Next.js)."
+
+# -----------------------------------------------------------------------------
+# EBS — um volume gp3 de 20 GB criptografado por instância
+# -----------------------------------------------------------------------------
+
+[[servico]]
+id = "ebs-gp3-gateway"
+descricao = "EBS gp3 20 GB criptografado — gateway"
+preco_usd = 0.08
+unidade = "mes"
+quantidade = 20
+ativo = true
+notas = "US$ 0,08/GB-mês x 20 GB. AWS Pricing EBS us-east-2, revisado 04/12/2026."
+
+[[servico]]
+id = "ebs-gp3-webservice"
+descricao = "EBS gp3 20 GB criptografado — webservice"
+preco_usd = 0.08
+unidade = "mes"
+quantidade = 20
+ativo = true
+notas = "US$ 0,08/GB-mês x 20 GB. AWS Pricing EBS us-east-2, revisado 04/12/2026."
+
+# -----------------------------------------------------------------------------
+# IPv4 público — US$ 0,005/h por endereço (desde 02/2024)
+# -----------------------------------------------------------------------------
+
+[[servico]]
+id = "ipv4-publico-gateway"
+descricao = "IPv4 público — gateway"
+preco_usd = 0.005
+unidade = "hora"
+quantidade = 1
+ativo = true
+notas = "AWS Pricing VPC (public IPv4), revisado 04/12/2026."
+
+[[servico]]
+id = "ipv4-publico-webservice"
+descricao = "IPv4 público — webservice"
+preco_usd = 0.005
+unidade = "hora"
+quantidade = 1
+ativo = true
+notas = "AWS Pricing VPC (public IPv4), revisado 04/12/2026."
+
+# -----------------------------------------------------------------------------
+# RDS PostgreSQL — db.t4g.micro Single-AZ, 20 GB gp3
+# -----------------------------------------------------------------------------
+
+[[servico]]
+id = "rds-postgres-instancia"
+descricao = "RDS PostgreSQL db.t4g.micro Single-AZ (braga-saude-database)"
+preco_usd = 0.016
+unidade = "hora"
+quantidade = 1
+ativo = true
+notas = "Estimativa on-demand us-east-2 (postgres 18.3). AWS Pricing RDS, revisado 04/12/2026."
+
+[[servico]]
+id = "rds-storage-gp3"
+descricao = "RDS storage gp3 20 GB"
+preco_usd = 0.115
+unidade = "mes"
+quantidade = 20
+ativo = true
+notas = "US$ 0,115/GB-mês x 20 GB. AWS Pricing RDS storage us-east-2, revisado 04/12/2026."
+
+# -----------------------------------------------------------------------------
+# Secrets Manager — 4 segredos (gateway-runtime, webservice-runtime,
+# cloudflared-token, sentinel-runtime) + segredo de rotação do RDS
+# -----------------------------------------------------------------------------
+
+[[servico]]
+id = "secrets-manager"
+descricao = "Secrets Manager — 5 segredos ativos (4 estáticos + master do RDS)"
+preco_usd = 0.40
+unidade = "mes"
+quantidade = 5
+ativo = true
+notas = "US$ 0,40/segredo-mês x 5 (gateway-runtime, webservice-runtime, cloudflared-token, sentinel-runtime e o gerenciado rds!db-...). Chamadas de API são residuais (<US$ 0,01). AWS Pricing, revisado 04/12/2026."
+
+# -----------------------------------------------------------------------------
+# KMS — 1 chave gerenciada pelo cliente
+# -----------------------------------------------------------------------------
+
+[[servico]]
+id = "kms-cmk"
+descricao = "KMS — 1 chave gerenciada pelo cliente (rotação RDS/segredos)"
+preco_usd = 1.00
+unidade = "mes"
+quantidade = 1
+ativo = true
+notas = "US$ 1,00/chave-mês. Uso de API é residual. AWS Pricing KMS, revisado 04/12/2026."
+
+# -----------------------------------------------------------------------------
+# S3 — bucket braga-saude (auditoria, poucos MB)
+# -----------------------------------------------------------------------------
+
+[[servico]]
+id = "s3-braga-saude"
+descricao = "S3 braga-saude (auditoria, poucos MB)"
+preco_usd = 0.023
+unidade = "mes"
+quantidade = 0.01
+ativo = true
+notas = "US$ 0,023/GB-mês x 0,01 GB (~10 MB). AWS Pricing S3 Standard, revisado 04/12/2026."
+
+# -----------------------------------------------------------------------------
+# Itens gratuitos que fazem parte da solução (mantidos no catálogo para que
+# a troca de plano não passe despercebida)
+# -----------------------------------------------------------------------------
+
+[[servico]]
+id = "cloudflare-r2"
+descricao = "Cloudflare R2 — backups soberanos (free tier 10 GB)"
+preco_usd = 0.0
+unidade = "mes"
+quantidade = 1
+gratuito = true
+ativo = true
+notas = "Free tier 10 GB; backups atuais ~0,5 MB = US$ 0. Excedente: US$ 0,015/GB-mês. Revisado 04/12/2026."
+
+[[servico]]
+id = "cloudflare-tunnel"
+descricao = "Cloudflare Tunnel — acesso público sem IP exposto"
+preco_usd = 0.0
+unidade = "mes"
+quantidade = 1
+gratuito = true
+ativo = true
+notas = "Plano gratuito do Cloudflare Tunnel = US$ 0. Se migrar para plano pago, trocar para preco_usd > 0. Revisado 04/12/2026."

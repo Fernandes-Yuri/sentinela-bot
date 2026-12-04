@@ -34,14 +34,14 @@ OWNER_CHAT_ID = env("TELEGRAM_CHAT_ID")
 TOTP_SECRET = env("SENTINEL_TOTP_SECRET")
 
 # Escopo fechado da emergência: só a própria instância e o próprio SG.
-INSTANCE_ID = "i-04728dd8094ed0e78"
+# Valores reais da conta corporativa 314900493080 (us-east-2), revisados 04/12/2026.
+INSTANCE_ID = "i-08ac800113348b28a"
 AWS_REGION = "us-east-2"
-SG_ID = "sg-0d05f11a4220a4224"
+SG_ID = "sg-0702d5800d2fbcedd"
 
-# Escopo de monitoramento de custos e créditos AWS
-AWS_ACCOUNT_ID = env("AWS_ACCOUNT_ID", "397759110014")
-AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", "")
-AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", "")
+# Identificação da conta corporativa Braga Saúde (sem uso de API de billing —
+# custos são estimados pelo catálogo local em cost_catalog.toml/cost_model.py).
+AWS_ACCOUNT_ID = env("AWS_ACCOUNT_ID", "314900493080")
 
 BUTTON_TTL_S = 900       # botão de uso único expira em 15 min
 TOTP_WINDOW_S = 120      # 120 s para responder com o código

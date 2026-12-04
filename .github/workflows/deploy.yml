@@ -53,7 +53,7 @@ jobs:
               "rm -rf /tmp/braga-sentinel-release && mkdir -p /tmp/braga-sentinel-release /home/ec2-user/braga-sentinel",
               f"curl -fsSL --max-time 120 {json.dumps(url)} -o /tmp/sentinela-source.tar.gz",
               "tar -xzf /tmp/sentinela-source.tar.gz -C /tmp/braga-sentinel-release",
-              "rsync -a --delete --exclude venv /tmp/braga-sentinel-release/ /home/ec2-user/braga-sentinel/",
+              "rsync -a --delete --exclude venv --exclude .env --exclude state --exclude __pycache__ /tmp/braga-sentinel-release/ /home/ec2-user/braga-sentinel/",
               "chown -R ec2-user:ec2-user /home/ec2-user/braga-sentinel",
               "runuser -u ec2-user -- bash /home/ec2-user/braga-sentinel/deploy.sh",
               "rm -rf /tmp/braga-sentinel-release /tmp/sentinela-source.tar.gz",
