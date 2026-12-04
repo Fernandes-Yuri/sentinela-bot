@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 
-from . import backup_audit, billing, catalog, config, daily_report, host, notifier, store, totp_state
+from . import backup_audit, catalog, config, cost_model, daily_report, host, notifier, store, totp_state
 from .totp import TotpGate
 
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -318,7 +318,8 @@ async def run_forever() -> None:
                             )
                             await send_text(config.OWNER_CHAT_ID, relatorio)
                         elif kind == "cost_cmd":
-                            relatorio_custos = await billing.format_cost_report()
+                            # Catálogo local de serviços: síncrono, sem boto3/billing API.
+                            relatorio_custos = cost_model.format_cost_report()
                             await send_text(config.OWNER_CHAT_ID, relatorio_custos)
                         elif kind == "backup_cmd":
                             relatorio_backup = await backup_audit.get_backup_status_report()
@@ -330,7 +331,7 @@ async def run_forever() -> None:
                                 "e ameaças em tempo real e consolido a saúde da infraestrutura.\n\n"
                                 "Comandos disponíveis:\n"
                                 "• /status ou /resumo : Gera o relatório consolidado de saúde e tráfego agora\n"
-                                "• /saldo ou /custos : Exibe o saldo de créditos AWS, consumo diário e autonomia estimada\n"
+                                "• /saldo, /custos ou /gastos : Exibe o custo diário/mensal estimado pelo catálogo local de serviços (sem API de billing) e, se configurado, saldo e autonomia\n"
                                 "• /backup ou /backups : Audita os backups soberanos no Cloudflare R2 e integridade\n"
                                 "• /help ou /ajuda : Exibe esta mensagem explicativa\n\n"
                                 "O relatório diário também é enviado automaticamente todos os dias às 07:00 BRT."
