@@ -127,12 +127,12 @@ notas = "US$ 0,115/GB-mês x 20 GB. AWS Pricing RDS storage us-east-2, revisado 
 
 [[servico]]
 id = "secrets-manager"
-descricao = "Secrets Manager — 4 segredos ativos"
+descricao = "Secrets Manager — 5 segredos ativos (4 estáticos + master do RDS)"
 preco_usd = 0.40
 unidade = "mes"
-quantidade = 4
+quantidade = 5
 ativo = true
-notas = "US$ 0,40/segredo-mês x 4. Chamadas de API são residuais (<US$ 0,01). AWS Pricing, revisado 04/12/2026."
+notas = "US$ 0,40/segredo-mês x 5 (gateway-runtime, webservice-runtime, cloudflared-token, sentinel-runtime e o gerenciado rds!db-...). Chamadas de API são residuais (<US$ 0,01). AWS Pricing, revisado 04/12/2026."
 
 # -----------------------------------------------------------------------------
 # KMS — 1 chave gerenciada pelo cliente
