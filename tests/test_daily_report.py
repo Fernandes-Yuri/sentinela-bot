@@ -7,23 +7,18 @@ from sentinel import daily_report
 
 
 class TestDailyReport(unittest.TestCase):
-    def test_legacy_build_summary(self):
-        day_stats = {
-            "vol_android": 10,
-            "vol_site": 5,
-            "vol_portal": 2,
-            "vol_meta": 1,
-            "scan_blocked": 0,
-            "p95_ms": 12,
-            "n_5xx": 0,
-            "n_4xx": 1,
-            "blocked": 0,
-            "health_line": "RDS ok",
-        }
-        res = daily_report.build_summary(day_stats)
-        self.assertIn("Android: 10 req", res)
-        self.assertIn("Site: 5 req", res)
-        self.assertIn("p95 global: 12 ms", res)
+    def test_check_database_status_sem_url_com_gateway_ready(self):
+        with patch("sentinel.config.database_url", return_value=""):
+            res = asyncio.run(daily_report.check_database_status(gateway_db_ready=True))
+            self.assertTrue(res["ok"])
+            self.assertIn("OK via gateway", res["text"])
+            self.assertIn("SENTINEL_DATABASE_URL", res["text"])
+
+    def test_check_database_status_sem_url_sem_gateway_ready(self):
+        with patch("sentinel.config.database_url", return_value=""):
+            res = asyncio.run(daily_report.check_database_status(gateway_db_ready=False))
+            self.assertFalse(res["ok"])
+            self.assertIn("SENTINEL_DATABASE_URL não configurada", res["text"])
 
     def test_get_disk_usage(self):
         usage = daily_report.get_disk_usage(".")

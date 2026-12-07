@@ -97,11 +97,20 @@ async def check_gateway_health(url: str = "http://127.0.0.1:8080/health") -> dic
 
             # Prova de prontidão fim-a-fim (se rota base permitir)
             ready_info = ""
+            ready_ok = False
+            db_ready = False
             if url.endswith("/health"):
                 ready_url = url[:-7] + "/ready"
                 try:
                     r_ready = await client.get(ready_url)
-                    ready_info = f" · ready {'ok' if r_ready.status_code == 200 else str(r_ready.status_code)}"
+                    ready_ok = r_ready.status_code == 200
+                    ready_info = f" · ready {'ok' if ready_ok else str(r_ready.status_code)}"
+                    if ready_ok:
+                        try:
+                            payload = r_ready.json()
+                            db_ready = payload.get("database", {}).get("status") == "ok"
+                        except Exception:
+                            db_ready = True
                 except Exception:
                     pass
 
@@ -109,6 +118,8 @@ async def check_gateway_health(url: str = "http://127.0.0.1:8080/health") -> dic
                 "ok": ok,
                 "status": r.status_code,
                 "lat_ms": lat_ms,
+                "ready_ok": ready_ok,
+                "db_ready": db_ready,
                 "text": f"{'✅' if ok else '❌'} HTTP {r.status_code} ({lat_ms} ms{ready_info})",
             }
     except Exception as e:
@@ -116,15 +127,23 @@ async def check_gateway_health(url: str = "http://127.0.0.1:8080/health") -> dic
             "ok": False,
             "status": 0,
             "lat_ms": 0,
+            "ready_ok": False,
+            "db_ready": False,
             "text": f"❌ Indisponível ({type(e).__name__})",
         }
 
 
-async def check_database_status() -> dict:
+async def check_database_status(*, gateway_db_ready: bool = False) -> dict:
     """Verifica conectividade com RDS e quantidade de bloqueios ativos."""
     url = config.database_url()
     if not url:
-        return {"ok": False, "blocked": 0, "text": "⚠️ DATABASE_URL não configurada"}
+        if gateway_db_ready:
+            return {
+                "ok": True,
+                "blocked": 0,
+                "text": "✅ OK via gateway (SENTINEL_DATABASE_URL pendente no bot)",
+            }
+        return {"ok": False, "blocked": 0, "text": "⚠️ SENTINEL_DATABASE_URL não configurada"}
     try:
         conn = await asyncpg.connect(url, timeout=4.0)
         try:
@@ -245,7 +264,7 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
     agora_brt = datetime.now(timezone.utc).astimezone(tz_brt).strftime("%d/%m/%Y %H:%M BRT")
 
     gw = await check_gateway_health()
-    db = await check_database_status()
+    db = await check_database_status(gateway_db_ready=bool(gw.get("db_ready")))
     disk = get_disk_usage()
     mem = get_mem_usage()
     uptime = get_uptime_text()
@@ -279,7 +298,9 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
             linhas.append(f"• Sinais fora do padrão: {', '.join(traffic['anomalies'])}")
     else:
         err = traffic.get("error")
-        if err:
+        if err == "sem_db":
+            linhas.append("• Indisponível (SENTINEL_DATABASE_URL não configurada no bot)")
+        elif err:
             linhas.append(f"• Sem métricas ({err})")
         else:
             linhas.append("• 0 requisições registradas na janela")
@@ -300,28 +321,4 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
     linhas.append("📦 Backup Soberano (Cloudflare R2):")
     linhas.append(f"• {backup_summary['text']}")
 
-    return "\n".join(linhas)
-
-
-def build_summary(day_stats: dict, prev_stats: dict | None = None) -> str:
-    """Compatibilidade legada para formatação a partir de dicionário."""
-    prev_stats = prev_stats or {}
-
-    def vol(origem: str) -> str:
-        n = int(day_stats.get(f"vol_{origem}", 0))
-        if not prev_stats:
-            return f"{n} req"
-        return f"{n} req ({n - int(prev_stats.get(f'vol_{origem}', 0)):+d} vs ontem)"
-
-    linhas = [
-        "📊 Relatório diário — 07h",
-        "",
-        f"• Android: {vol('android')}",
-        f"• Site: {vol('site')}",
-        f"• Portal: {vol('portal')} | Meta: {vol('meta')} | Scan bloqueado: {day_stats.get('scan_blocked', 0)}",
-        "",
-        f"• p95 global: {day_stats.get('p95_ms', 0)} ms | 5xx: {day_stats.get('n_5xx', 0)} | 4xx: {day_stats.get('n_4xx', 0)}",
-        f"• Bloqueios ativos: {day_stats.get('blocked', 0)}",
-        f"• Saúde: {day_stats.get('health_line', 'RDS ok')}",
-    ]
     return "\n".join(linhas)

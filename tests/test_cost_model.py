@@ -282,12 +282,14 @@ class TestCatalogoRealDoPacote(unittest.TestCase):
 
     def test_relatorio_do_comando_usa_palavra_estimativa(self):
         catalogo = cost_model.load_catalog(use_cache=False)
-        relatorio = cost_model.format_cost_report(catalogo, today=date(2026, 12, 4))
+        relatorio = cost_model.format_cost_report(catalogo, today=date(2026, 12, 7))
         self.assertIn("Custos estimados", relatorio)
         self.assertIn("Estimativa", relatorio)
         self.assertIn("Não são valores faturados", relatorio)
         self.assertIn("Serviços ativos", relatorio)
         self.assertIn("US$", relatorio)
+        self.assertIn("US$ 189,26", relatorio)
+        self.assertIn("24/05/2027", relatorio)
 
 
 class TestCli(unittest.TestCase):

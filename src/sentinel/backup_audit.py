@@ -35,10 +35,7 @@ def load_r2_credentials() -> dict[str, str]:
     env_candidates = [
         R2_ENV_FILE,
         Path("/run/braga-saude/gateway.env"),
-        Path("/etc/braga-saude/gateway.env"),
         config.ENV_FILE,
-        # Apenas credenciais R2; NUNCA DATABASE_URL (isolamento do sentinela).
-        Path("/home/ec2-user/braga-gateway/.env"),
     ]
 
     for p in env_candidates:
