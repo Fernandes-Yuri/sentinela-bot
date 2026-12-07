@@ -197,12 +197,12 @@ async def check_recent_events(window_minutes: int = 5) -> dict:
 
     Falha de banco propaga (antes: `except Exception: return []`, que
     mascarava cegueira como rodada vazia — a visibilidade é DT-013).
-    Sem DATABASE_URL também propaga: sem banco o analisador está cego,
+    Sem SENTINEL_DATABASE_URL também propaga: sem banco o analisador está cego,
     não "vazio".
     """
     url = config.database_url()
     if not url:
-        raise RuntimeError("sem DATABASE_URL para o analisador")
+        raise RuntimeError("sem SENTINEL_DATABASE_URL para o analisador")
 
     desde = _ponto_inicial(window_minutes)
     eventos: list[dict] = []

@@ -22,15 +22,19 @@
 # =============================================================================
 
 [meta]
-updated_at = "2026-12-04"      # data da última revisão dos preços (ISO AAAA-MM-DD)
+updated_at = "2026-12-07"      # data da última revisão dos preços/créditos (ISO AAAA-MM-DD)
 currency = "USD"
 region = "us-east-2"
 # Saldo total disponível (opcional). 0.0 = não configurado.
 # Sobrescrevível no ambiente por SENTINEL_AWS_BALANCE_USD.
-balance_usd = 0.0
+# Conferido no console AWS em 07/12/2026 (mês atual US$ 8,07; créditos US$ 189,26).
+balance_usd = 189.26
 # Data (ISO) a que o saldo se refere. Vazio = não configurado.
 # Sobrescrevível no ambiente por SENTINEL_AWS_BALANCE_AS_OF.
-balance_as_of = ""
+balance_as_of = "2026-12-07"
+# Data (ISO) de expiração dos créditos/plano gratuito (opcional).
+# Sobrescrevível no ambiente por SENTINEL_AWS_BALANCE_EXPIRES_AT.
+balance_expires_at = "2027-05-24"
 
 # -----------------------------------------------------------------------------
 # EC2 — duas instâncias t4g.micro on-demand (gateway e webservice)

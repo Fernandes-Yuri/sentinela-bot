@@ -41,6 +41,7 @@ _CAMPOS_SERVICO = ("id", "descricao", "preco_usd", "unidade", "quantidade", "ati
 _ENV_CATALOGO = "SENTINEL_COST_CATALOG"
 _ENV_SALDO = "SENTINEL_AWS_BALANCE_USD"
 _ENV_SALDO_DESDE = "SENTINEL_AWS_BALANCE_AS_OF"
+_ENV_SALDO_EXPIRA = "SENTINEL_AWS_BALANCE_EXPIRES_AT"
 
 _DOC = "docs/CUSTOS-ESTIMADOS.md"
 _TZ_BRT = timezone(timedelta(hours=-3))
@@ -75,6 +76,7 @@ class Catalogo:
     saldo_desde: date | None
     servicos: tuple[Servico, ...]
     origem: str = "<memória>"
+    saldo_expira_em: date | None = None
 
     def ativos(self) -> tuple[Servico, ...]:
         return tuple(s for s in self.servicos if s.ativo)
@@ -228,6 +230,10 @@ def validate_catalog(dados: Any, origem: str = "<memória>") -> Catalogo:
     saldo_desde: date | None = None
     if saldo_desde_bruto not in (None, ""):
         saldo_desde = _parse_data(saldo_desde_bruto, "meta.balance_as_of")
+    saldo_expira_bruto = meta.get("balance_expires_at", "")
+    saldo_expira_em: date | None = None
+    if saldo_expira_bruto not in (None, ""):
+        saldo_expira_em = _parse_data(saldo_expira_bruto, "meta.balance_expires_at")
 
     servicos_brutos = dados.get("servico", [])
     if not isinstance(servicos_brutos, list):
@@ -258,6 +264,7 @@ def validate_catalog(dados: Any, origem: str = "<memória>") -> Catalogo:
         saldo_desde=saldo_desde,
         servicos=tuple(servicos),
         origem=str(origem),
+        saldo_expira_em=saldo_expira_em,
     )
 
 
@@ -362,6 +369,7 @@ def balance_info(catalogo: Catalogo) -> dict:
     """
     saldo = catalogo.saldo_usd
     desde = catalogo.saldo_desde
+    expira_em = catalogo.saldo_expira_em
     fonte = "catálogo"
 
     env_saldo = os.environ.get(_ENV_SALDO, "").strip()
@@ -381,10 +389,16 @@ def balance_info(catalogo: Catalogo) -> dict:
         desde = _parse_data(env_desde, _ENV_SALDO_DESDE)
         fonte = "ambiente"
 
+    env_expira = os.environ.get(_ENV_SALDO_EXPIRA, "").strip()
+    if env_expira:
+        expira_em = _parse_data(env_expira, _ENV_SALDO_EXPIRA)
+        fonte = "ambiente"
+
     return {
         "configured": saldo > 0,
         "balance_usd": saldo,
         "balance_as_of": desde,
+        "balance_expires_at": expira_em,
         "source": fonte,
     }
 
@@ -404,6 +418,12 @@ def burndown(catalogo: Catalogo, today: date | None = None) -> dict:
         "configured": info["configured"],
         "balance_usd": info["balance_usd"],
         "balance_as_of": info["balance_as_of"],
+        "balance_expires_at": info["balance_expires_at"],
+        "days_until_expiry": (
+            max(0, (info["balance_expires_at"] - hoje).days)
+            if info["balance_expires_at"] is not None
+            else None
+        ),
         "daily_avg": diario,
         "days_elapsed": None,
         "spent_since_as_of": None,
@@ -465,10 +485,19 @@ def _linhas_secao(catalogo: Catalogo, today: date | None = None) -> list[str]:
     info = balance_info(catalogo)
     if info["configured"] and info["balance_as_of"] is not None:
         queima = burndown(catalogo, today=hoje)
-        linhas.append(
-            f"• Saldo: {_usd(info['balance_usd'])} (desde {_data_br(info['balance_as_of'])}) "
-            f"· autonomia ~{queima['days_left']} dias"
-        )
+        restante = max(0.0, queima["remaining"])
+        partes = [
+            f"• Créditos: {_usd(restante)} est."
+            if queima["days_elapsed"] > 0
+            else f"• Créditos: {_usd(info['balance_usd'])}",
+            f"(ref. {_data_br(info['balance_as_of'])})",
+            f"· autonomia ~{queima['days_left']} dias",
+        ]
+        if info["balance_expires_at"] is not None:
+            partes.append(
+                f"· expira {_data_br(info['balance_expires_at'])} ({queima['days_until_expiry']}d)"
+            )
+        linhas.append(" ".join(partes))
     elif info["configured"]:
         linhas.append(
             f"• Saldo: {_usd(info['balance_usd'])} "
@@ -582,6 +611,12 @@ def snapshot(catalogo: Catalogo, today: date | None = None) -> dict:
             "balance_as_of": (
                 queima["balance_as_of"].isoformat() if queima["balance_as_of"] else None
             ),
+            "balance_expires_at": (
+                queima["balance_expires_at"].isoformat()
+                if queima["balance_expires_at"]
+                else None
+            ),
+            "days_until_expiry": queima["days_until_expiry"],
             "source": queima["source"],
         },
         "burndown": {
