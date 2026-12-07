@@ -367,7 +367,8 @@ class TestFormatoRelatorio(unittest.TestCase):
         self.assertEqual(secao[0], "💰 Custos estimados (catálogo de serviços):")
         self.assertIn("Gasto estimado: US$ 1,29/dia", texto)
         self.assertIn("US$ 39,33/mês", texto)
-        self.assertIn("docs/CUSTOS-ESTIMADOS.md", texto)
+        self.assertIn("Catálogo atualizado há 0 dias", texto)
+        self.assertNotIn("docs/CUSTOS-ESTIMADOS.md", texto)
 
     def test_catalogo_invalido_nao_quebra_a_secao(self):
         with tempfile.TemporaryDirectory() as diretorio:

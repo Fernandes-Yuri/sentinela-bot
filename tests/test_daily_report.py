@@ -43,16 +43,26 @@ class TestDailyReport(unittest.TestCase):
 
     def test_generate_daily_report_com_metricas(self):
         with patch("sentinel.daily_report.check_gateway_health", new_callable=AsyncMock) as mock_gw, \
+             patch("sentinel.daily_report.check_ec2_instance_status", new_callable=AsyncMock) as mock_ws_ec2, \
+             patch("sentinel.daily_report.check_webservice_health", new_callable=AsyncMock) as mock_ws, \
              patch("sentinel.daily_report.check_database_status", new_callable=AsyncMock) as mock_db, \
              patch("sentinel.daily_report.collect_traffic_metrics", new_callable=AsyncMock) as mock_traffic, \
              patch("sentinel.cost_model.format_daily_report_section") as mock_cost:
             mock_gw.return_value = {"ok": True, "status": 200, "lat_ms": 3.2, "text": "✅ HTTP 200 (3.2 ms)"}
+            mock_ws_ec2.return_value = {
+                "ok": True,
+                "state": "running",
+                "private_ip": "172.31.9.200",
+                "uptime": "9 dias, 16 h, 31 min",
+                "text": "✅ running · Uptime: 9 dias, 16 h, 31 min",
+            }
+            mock_ws.return_value = {"ok": True, "status": 200, "lat_ms": 8.4, "text": "✅ HTTP 200 (8.4 ms)"}
             mock_db.return_value = {"ok": True, "blocked": 0, "text": "✅ Conectado (0 bloqueios)"}
             mock_cost.return_value = [
                 "💰 Custos estimados (catálogo de serviços):",
                 "• Gasto estimado: US$ 1,29/dia · US$ 39,33/mês",
                 "• Saldo não configurado — preencha [meta] em cost_catalog.toml",
-                "• Catálogo atualizado há 0 dias (ver docs/CUSTOS-ESTIMADOS.md)",
+                "• Catálogo atualizado há 0 dias",
             ]
             mock_traffic.return_value = {
                 "has_data": True,
@@ -69,7 +79,10 @@ class TestDailyReport(unittest.TestCase):
             report = asyncio.run(daily_report.generate_daily_report(title="📊 Teste"))
             self.assertIn("📊 Teste", report)
             self.assertIn("Gateway Local (8080): ✅ HTTP 200 (3.2 ms)", report)
+            self.assertIn("Webservice Admin (3000): ✅ HTTP 200 (8.4 ms)", report)
             self.assertIn("Banco RDS: ✅ Conectado (0 bloqueios)", report)
+            self.assertIn("🖥️ Recursos das Instâncias:", report)
+            self.assertIn("Webservice: ✅ running · Uptime: 9 dias, 16 h, 31 min", report)
             self.assertIn("Total: 1500 req | p95: 5 ms", report)
             self.assertIn("Status: 2xx: 1490 | 4xx: 10 | 5xx: 0", report)
             self.assertIn("gateway: 1495", report)
@@ -80,6 +93,7 @@ class TestDailyReport(unittest.TestCase):
             self.assertIn("Saldo não configurado", report)
             self.assertIn("Backup Soberano (Cloudflare R2):", report)
             mock_cost.assert_called_once()
+            mock_ws.assert_awaited_once_with("http://172.31.9.200:3000/")
 
     def test_daily_report_nao_depende_mais_de_billing(self):
         self.assertFalse(hasattr(daily_report, "billing"))

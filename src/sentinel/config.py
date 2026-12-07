@@ -36,6 +36,8 @@ TOTP_SECRET = env("SENTINEL_TOTP_SECRET")
 # Escopo fechado da emergência: só a própria instância e o próprio SG.
 # Valores reais da conta corporativa 314900493080 (us-east-2), revisados 04/12/2026.
 INSTANCE_ID = "i-08ac800113348b28a"
+WEBSERVICE_INSTANCE_ID = "i-0f59a452c1f8d4331"
+WEBSERVICE_URL = env("SENTINEL_WEBSERVICE_URL", "http://172.31.9.200:3000/")
 AWS_REGION = "us-east-2"
 SG_ID = "sg-0702d5800d2fbcedd"
 

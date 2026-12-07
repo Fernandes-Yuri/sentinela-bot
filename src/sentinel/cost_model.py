@@ -506,7 +506,7 @@ def _linhas_secao(catalogo: Catalogo, today: date | None = None) -> list[str]:
     else:
         linhas.append("• Saldo não configurado — preencha [meta] em cost_catalog.toml")
 
-    linhas.append(f"• Catálogo atualizado há {idade} dias (ver {_DOC})")
+    linhas.append(f"• Catálogo atualizado há {idade} dias")
     if idade > CATALOG_MAX_AGE_DAYS:
         linhas.append(
             f"• ⚠️ Catálogo com mais de {CATALOG_MAX_AGE_DAYS} dias — "
