@@ -9,6 +9,7 @@ Métricas coletadas:
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import time
@@ -16,6 +17,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import asyncpg
+import boto3
+from botocore.config import Config as BotoConfig
 import httpx
 
 from . import backup_audit, config, cost_model, heartbeat
@@ -65,25 +68,97 @@ def get_mem_usage() -> dict:
     return {"pct": 0, "avail_mb": 0, "text": "N/A"}
 
 
+def _format_uptime(seconds: float) -> str:
+    sec = max(0.0, float(seconds))
+    days = int(sec // 86400)
+    hours = int((sec % 86400) // 3600)
+    mins = int((sec % 3600) // 60)
+    parts: list[str] = []
+    if days > 0:
+        parts.append(f"{days} dia{'s' if days > 1 else ''}")
+    if hours > 0:
+        parts.append(f"{hours} h")
+    parts.append(f"{mins} min")
+    return ", ".join(parts)
+
+
 def get_uptime_text() -> str:
     """Calcula uptime a partir de /proc/uptime."""
     try:
         uptime_file = Path("/proc/uptime")
         if uptime_file.exists():
             sec = float(uptime_file.read_text(encoding="utf-8").split()[0])
-            days = int(sec // 86400)
-            hours = int((sec % 86400) // 3600)
-            mins = int((sec % 3600) // 60)
-            parts: list[str] = []
-            if days > 0:
-                parts.append(f"{days} dia{'s' if days > 1 else ''}")
-            if hours > 0:
-                parts.append(f"{hours} h")
-            parts.append(f"{mins} min")
-            return ", ".join(parts)
+            return _format_uptime(sec)
     except Exception:
         pass
     return "N/A"
+
+
+def _describe_ec2_sync(instance_id: str) -> dict:
+    ec2 = boto3.client(
+        "ec2",
+        region_name=config.AWS_REGION,
+        config=BotoConfig(connect_timeout=3, read_timeout=3, retries={"max_attempts": 1}),
+    )
+    resp = ec2.describe_instances(InstanceIds=[instance_id])
+    reservations = resp.get("Reservations") or []
+    instances = reservations[0].get("Instances") if reservations else []
+    if not instances:
+        return {"ok": False, "state": "desconhecido", "private_ip": "", "uptime": "N/A", "text": "❌ Não encontrada"}
+    inst = instances[0]
+    state = (inst.get("State") or {}).get("Name", "desconhecido")
+    private_ip = inst.get("PrivateIpAddress") or ""
+    launch_time = inst.get("LaunchTime")
+    uptime = "N/A"
+    if isinstance(launch_time, datetime):
+        uptime = _format_uptime((datetime.now(timezone.utc) - launch_time).total_seconds())
+    ok = state == "running"
+    icon = "✅" if ok else "❌"
+    return {
+        "ok": ok,
+        "state": state,
+        "private_ip": private_ip,
+        "uptime": uptime,
+        "text": f"{icon} {state} · Uptime: {uptime}",
+    }
+
+
+async def check_ec2_instance_status(instance_id: str = config.WEBSERVICE_INSTANCE_ID) -> dict:
+    """Consulta estado e uptime de uma instância EC2 via AWS API sem bloquear o loop."""
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_describe_ec2_sync, instance_id), timeout=5.0)
+    except Exception as e:
+        return {
+            "ok": False,
+            "state": "erro",
+            "private_ip": "",
+            "uptime": "N/A",
+            "text": f"⚠️ Indisponível ({type(e).__name__})",
+        }
+
+
+async def check_webservice_health(url: str | None = None) -> dict:
+    """Verifica resposta e latência HTTP do painel admin (ec2-webservice) pela VPC."""
+    target = url or config.WEBSERVICE_URL
+    t0 = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=3.0, follow_redirects=True) as client:
+            r = await client.get(target)
+            lat_ms = round((time.time() - t0) * 1000, 1)
+            ok = 200 <= r.status_code < 400
+            return {
+                "ok": ok,
+                "status": r.status_code,
+                "lat_ms": lat_ms,
+                "text": f"{'✅' if ok else '❌'} HTTP {r.status_code} ({lat_ms} ms)",
+            }
+    except Exception as e:
+        return {
+            "ok": False,
+            "status": 0,
+            "lat_ms": 0,
+            "text": f"❌ Indisponível ({type(e).__name__})",
+        }
 
 
 async def check_gateway_health(url: str = "http://127.0.0.1:8080/health") -> dict:
@@ -264,6 +339,9 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
     agora_brt = datetime.now(timezone.utc).astimezone(tz_brt).strftime("%d/%m/%Y %H:%M BRT")
 
     gw = await check_gateway_health()
+    ws_ec2 = await check_ec2_instance_status(config.WEBSERVICE_INSTANCE_ID)
+    ws_url = f"http://{ws_ec2['private_ip']}:3000/" if ws_ec2.get("private_ip") else config.WEBSERVICE_URL
+    ws = await check_webservice_health(ws_url)
     db = await check_database_status(gateway_db_ready=bool(gw.get("db_ready")))
     disk = get_disk_usage()
     mem = get_mem_usage()
@@ -276,12 +354,12 @@ async def generate_daily_report(title: str = "📊 Relatório do Sistema — Sen
         "",
         "🏥 Saúde dos Serviços:",
         f"• Gateway Local (8080): {gw['text']}",
+        f"• Webservice Admin (3000): {ws['text']}",
         f"• Banco RDS: {db['text']}",
         "",
-        "🖥️ Recursos da Instância:",
-        f"• Disco: {disk['text']}",
-        f"• Memória: {mem['text']}",
-        f"• Uptime: {uptime}",
+        "🖥️ Recursos das Instâncias:",
+        f"• Gateway: Disco {disk['text']} · Memória {mem['text']} · Uptime {uptime}",
+        f"• Webservice: {ws_ec2['text']}",
         "",
         "📈 Tráfego (últimas 24h):",
     ]
